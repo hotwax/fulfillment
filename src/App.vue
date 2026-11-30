@@ -46,9 +46,9 @@
 </template>
 
 <script setup lang="ts">
-import { IonApp, IonContent, IonHeader, IonIcon, IonItem, IonItemDivider, IonLabel, IonList, IonMenu, IonMenuToggle, IonProgressBar, IonRouterOutlet, IonSplitPane, IonTitle, IonToolbar, toastController } from "@ionic/vue";
+import { IonApp, IonContent, IonHeader, IonIcon, IonItem, IonItemDivider, IonLabel, IonList, IonMenu, IonMenuToggle, IonProgressBar, IonRouterOutlet, IonSplitPane, IonTitle, IonToolbar } from "@ionic/vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { translate, emitter, logger, useNotificationStore, useAuth, i18n, useSessionChangeAlert } from "@common";
+import { translate, emitter, logger, useNotificationStore, useAuth, i18n, useSessionChangeAlert, useAppUpdate } from "@common";
 import { Settings } from "luxon";
 import { init } from "@module-federation/runtime";
 import { focusLiveOrders, startLiveOrdersSync, syncMasterFacilities } from "@/db/appDbSync";
@@ -56,9 +56,6 @@ import { useUserStore } from "@/store/user";
 import { useProductStore } from "@/store/productStore";
 import router from './router';
 import { firebaseUtil } from "@/utils/firebaseUtil";
-import { useRegisterSW } from 'virtual:pwa-register/vue'
-
-const { needRefresh, updateServiceWorker } = useRegisterSW()
 
 // A login in another tab or app replaced the shared session cookies: ask the user to reload.
 useSessionChangeAlert()
@@ -117,7 +114,11 @@ const dismissLoader = () => {
   busyMessage.value = "";
 };
 
+// Shows the framework's update toast; it never reloads on its own, so unsaved work is safe.
+const { startAppUpdateWatch } = useAppUpdate();
+
 onMounted(async () => {
+  startAppUpdateWatch();
   init({
     name: "fulfillment",
     remotes: [{ name: "fulfillment_extensions", entry: import.meta.env.VITE_REMOTE_ENTRY as string, type: "module" }]
@@ -168,27 +169,6 @@ watch(() => [useProductStore().getCurrentFacility?.facilityId, useProductStore()
 onUnmounted(() => {
   emitter.off("presentLoader", (options: any) => presentLoader(options));
   emitter.off("dismissLoader", dismissLoader);
-});
-
-const presentToast = async () => {
-  const toast = await toastController.create({
-    message: translate("New version available, click update to get latest version"),
-    position: "bottom",
-    buttons: [{
-      role: "cancel",
-      text: "Dismiss"
-    }, {
-      text: "Update",
-      handler: () => updateServiceWorker()
-    }]
-  });
-  await toast.present();
-};
-
-watch(needRefresh, (newValue) => {
-  if(newValue) {
-    presentToast();
-  }
 });
 </script>
 
