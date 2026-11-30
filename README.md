@@ -42,7 +42,6 @@ This app is developed and run from the [`accxui`](https://github.com/hotwax/accx
 4. Start the app from the `accxui` root: `pnpm --filter fulfillment dev`
 
 **Key environment configuration** (see `.env.example`):
-- `VITE_BASE_URL`: Base URL for OMS API calls.
 - `VITE_LOGIN_URL`: Login entry for HotWax Launchpad.
 - `VITE_APP_VERSION_CONFIG`: Multi-version app hosting config as a single JSON object; `buildVersion` of `""` is the root bootstrap and `"vX.Y.Z"` is a versioned build. Required — the Vite config fails to load without it.
 - `VITE_FIREBASE_CONFIG`: Firebase configuration for notifications.
