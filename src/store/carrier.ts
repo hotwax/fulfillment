@@ -594,6 +594,23 @@ export const useCarrierStore = defineStore("carrier", {
       }
       return logoUrls
     },
+    // The methods a carrier maps to one of its service codes, in the carrier's sequence. Empty when they cannot be read.
+    async fetchCarrierServiceMethods(partyId: string, carrierServiceCode: string): Promise<any[]> {
+      try {
+        const resp = await api({
+          url: "/oms/shippingGateways/carrierShipmentMethods",
+          method: "GET",
+          params: { partyId, roleTypeId: "CARRIER", carrierServiceCode, orderByField: "sequenceNumber", pageSize: 100 }
+        })
+        if(commonUtil.hasError(resp)) {throw resp.data}
+
+        return resp.data || []
+      } catch (err) {
+        logger.error("Failed to fetch the shipment methods of the carrier service", err)
+
+        return []
+      }
+    },
     // `forceRefresh` skips the cache. Resolves with the response of poorti/shippingRate, or with only `shippingRates` from the cache.
     async fetchShippingRates(payload: any) {
       const { forceRefresh, ...params } = payload
@@ -612,6 +629,9 @@ export const useCarrierStore = defineStore("carrier", {
         if(runningRequest) {return runningRequest}
       }
 
+      // A request that a newer one replaced leaves the cache to the newer one.
+      const isLatest = (): boolean => shippingRatesRequests.get(shipmentId) === request
+
       const fetchRates = async () => {
         try {
           const resp = await api({
@@ -621,11 +641,11 @@ export const useCarrierStore = defineStore("carrier", {
           })
 
           if(!commonUtil.hasError(resp)) {
-            if(shipmentId && resp.data?.shippingRates?.length && !resp.data.rateError) {
+            if(shipmentId && isLatest() && resp.data?.shippingRates?.length && !resp.data.rateError) {
               const entry = { at: Date.now(), rates: resp.data.shippingRates }
               shippingRatesCache.set(shipmentId, entry)
               writeShippingRatesCache(getSessionStorage(), shipmentId, entry)
-            } else if(shipmentId) {
+            } else if(shipmentId && isLatest()) {
               shippingRatesCache.delete(shipmentId)
               removeShippingRatesCache(getSessionStorage(), shipmentId)
             }
@@ -636,7 +656,7 @@ export const useCarrierStore = defineStore("carrier", {
           }
         } catch (err) {
           logger.error("Failed to fetch shipping rates", err)
-          if(shipmentId) {
+          if(shipmentId && isLatest()) {
             shippingRatesCache.delete(shipmentId)
             removeShippingRatesCache(getSessionStorage(), shipmentId)
           }
@@ -680,12 +700,12 @@ export const useCarrierStore = defineStore("carrier", {
       try {
         const data = await this.fetchShippingRates({ shipmentId, forceRefresh: true })
         if(isCancelled()) {return live()}
-        live().rates = data?.shippingRates || []
+        // A refresh that only returned an error keeps the rates on screen.
+        if(data?.shippingRates?.length || !data?.rateError) {live().rates = data?.shippingRates || []}
         live().error = data?.rateError || ""
       } catch (err) {
         logger.error("Failed to fetch shipping rates", err)
         if(!isCancelled()) {
-          live().rates = []
           live().error = commonUtil.getErrorMessage(err) || translate("Failed to fetch shipping rates")
         }
       }
@@ -699,6 +719,7 @@ export const useCarrierStore = defineStore("carrier", {
     },
     clearShippingRatesCache(shipmentId: string) {
       shippingRatesCache.delete(shipmentId)
+      shippingRatesRequests.delete(shipmentId)
       removeShippingRatesCache(getSessionStorage(), shipmentId)
       delete this.rateStreams[shipmentId]
     },

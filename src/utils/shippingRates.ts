@@ -82,6 +82,15 @@ export function dedupeShippingRates(rates: ShippingRate[] | null | undefined, op
     .map(({ rate }) => rate);
 }
 
+// The shipment method to save for a bought service: a method the carrier maps to its service code, else the shipment's own.
+// If several methods share the code, the shipment's own wins when it is one of them, otherwise the first in the carrier's sequence.
+export function pickShipmentMethodTypeId(carrierMethods: ShippingRate[], carrierServiceCode: string, shipmentMethodTypeId: string): string {
+  const matches = carrierMethods.filter((method) => method.carrierServiceCode === carrierServiceCode);
+  if(!matches.length || matches.some((method) => method.shipmentMethodTypeId === shipmentMethodTypeId)) {return shipmentMethodTypeId;}
+
+  return matches[0].shipmentMethodTypeId;
+}
+
 // "FedEx Home Delivery®" already names the carrier, so it is not shown as "FedEx - FedEx Home Delivery®".
 export function shippingRateName(rate: ShippingRate, carrierDesc: string, methodDesc = "") {
   const service = `${rate.carrierService || methodDesc || rate.shipmentMethodTypeId || ""}`.trim();

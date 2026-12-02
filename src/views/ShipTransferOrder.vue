@@ -241,7 +241,7 @@ import { useProductStore } from "@/store/product";
 import { useUtilStore } from "@/store/util";
 import { useCarrierStore } from "@/store/carrier";
 import { useTransferOrderStore } from "@/store/transferorder";
-import { dedupeShippingRates, shippingRateKey, shippingRateName } from "@/utils/shippingRates";
+import { dedupeShippingRates, pickShipmentMethodTypeId, shippingRateKey, shippingRateName } from "@/utils/shippingRates";
 import { CARRIER_PACKAGE_WEIGHT_LIMIT_LB, type PackageView, toPackageView, weightBreakdown } from "@/utils/packageDetails";
 import { formatDeliveryDate, isAfter, orderDeliveryEstimate, suggestRate, toIsoDate } from "@/utils/deliveryEstimate";
 import router from "@/router";
@@ -745,6 +745,13 @@ async function fetchLabelErrorMessage() {
   }
 }
 
+// The method the route segment records for a rate: the one the carrier maps to the bought service, else the shipment's own.
+async function getRateShipmentMethodTypeId(rate: any) {
+  const carrierMethods = rate.carrierServiceCode ? await carrierStore.fetchCarrierServiceMethods(rate.carrierPartyId, rate.carrierServiceCode) : [];
+
+  return pickShipmentMethodTypeId(carrierMethods, rate.carrierServiceCode, shipmentDetails.value.shipmentMethodTypeId);
+}
+
 // One purchase: choose the carrier and method on the route segment, buy the label, then read back the tracking number.
 // The shipment and the label PDF are independent once the label exists, so they are fetched together, and the print
 // is not waited for: the button stops spinning when the label and the tracking number are on screen.
@@ -765,8 +772,7 @@ async function generateLabel(shippingRate: any) {
     const payload = {
       shipmentId: shipmentDetails.value.shipmentId,
       shipmentRouteSegmentId: shipmentDetails.value.shipmentRouteSegmentId,
-      // A carrier rate has no OMS method, so it is bought under the shipment's own (STANDARD on a transfer order).
-      shipmentMethodTypeId: shipmentDetails.value.shipmentMethodTypeId,
+      shipmentMethodTypeId: await getRateShipmentMethodTypeId(shippingRate),
       carrierPartyId: shippingRate.carrierPartyId,
       actualCost: shippingRate.shippingEstimateAmount,
       carrierServiceStatusId: "SHRSCS_CONFIRMED"
