@@ -48,10 +48,10 @@ export const shippingRateKey = (rate: ShippingRate) => `${shippingRateServiceKey
 //     since the gateway did price it (FEDEX_2_DAY keeps its SECOND_DAY row).
 //   - Among the rows left for a service, pick a method that is specific to the carrier, then the first row the backend
 //     returned. The pick is the method and service that go to the label request.
-// Rows without a carrier, method, service or a numeric amount cannot be bought and are dropped.
+// Rows without a carrier, service or a numeric amount cannot be bought and are dropped.
 export function dedupeShippingRates(rates: ShippingRate[] | null | undefined, options: DedupeOptions = {}) {
   const { isCarrierSpecificMethod } = options;
-  const rows = (rates ?? []).filter((rate) => rate?.carrierPartyId && rate.shipmentMethodTypeId && (rate.gatewayRateId || rate.carrierService) && Number.isFinite(amountOf(rate)));
+  const rows = (rates ?? []).filter((rate) => rate?.carrierPartyId && (rate.gatewayRateId || rate.carrierService) && Number.isFinite(amountOf(rate)));
 
   const methodClaims = new Map<string, number>();
   for(const rate of rows) {
@@ -80,6 +80,15 @@ export function dedupeShippingRates(rates: ShippingRate[] | null | undefined, op
     .map((rate, index) => ({ rate, index }))
     .sort((a, b) => amountOf(a.rate) - amountOf(b.rate) || a.index - b.index)
     .map(({ rate }) => rate);
+}
+
+// The shipment method to save for a bought service: a method the carrier maps to its service code, else the shipment's own.
+// If several methods share the code, the shipment's own wins when it is one of them, otherwise the first in the carrier's sequence.
+export function pickShipmentMethodTypeId(carrierMethods: ShippingRate[], carrierServiceCode: string, shipmentMethodTypeId: string): string {
+  const matches = carrierMethods.filter((method) => method.carrierServiceCode === carrierServiceCode);
+  if(!matches.length || matches.some((method) => method.shipmentMethodTypeId === shipmentMethodTypeId)) {return shipmentMethodTypeId;}
+
+  return matches[0].shipmentMethodTypeId;
 }
 
 // "FedEx Home Delivery®" already names the carrier, so it is not shown as "FedEx - FedEx Home Delivery®".
