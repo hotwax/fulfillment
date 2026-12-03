@@ -1,9 +1,13 @@
 import { serviceState } from "@common/db";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { reactive, ref } from "vue";
+import { ref } from "vue";
 
 const state = vi.hoisted(() => ({ sync: { syncedAt: {} as Record<string, number>, errors: {} as Record<string, string> } }));
-vi.mock("@common/db", () => ({ serviceState: reactive(state.sync) }));
+vi.mock("@common/db", async () => {
+  const { reactive } = await import("vue");
+
+  return { serviceState: reactive(state.sync) };
+});
 vi.mock("@/db/appDbSync", () => ({ liveOrdersStatus: { running: true } }));
 vi.mock("@/composables/useCachedLiveEntity", () => ({ useCachedLiveEntity: () => ({ records: ref([]), hydrated: ref(true), error: ref(null) }) }));
 import { useLiveTransferOrders } from "@/composables/useLiveTransferOrders";
