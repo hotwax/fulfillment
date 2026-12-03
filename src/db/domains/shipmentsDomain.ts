@@ -1,5 +1,5 @@
 // The facility's in progress and packed shipments. The shipments API has no updated-since filter, so each pass re-reads both
-// stages and prunes what the server no longer returns, as the open orders domain does.
+// stages when no stage is supplied; page polling reads and prunes only the visible stage.
 
 import { pageAll } from "@common/core/workerRemoteApi";
 import type { BaseDB } from "@common/db/storage/baseDb";
@@ -17,6 +17,7 @@ const SHIPMENT_BATCH_SIZE = 100;
 interface ShipmentsArgs {
   facilityId?: string;
   productStoreId?: string;
+  stage?: string;
 }
 
 // What each stage asks the API for: approved shipments of approved orders, and packed shipments.
@@ -59,7 +60,7 @@ export function toShipmentRaw(shipment: any, stage: string, facilityId: string) 
   };
 }
 
-function replaceFacilityRows(db: BaseDB, facilityId: string, rawRows: any[]): Promise<number> {
+function replaceFacilityRows(db: BaseDB, facilityId: string, rawRows: any[], stage?: string): Promise<number> {
   if(isUnkeyableFetch(rawRows, shipmentEntity)) {
     console.warn(`[db] ${SHIPMENTS_DOMAIN}: fetched ${rawRows.length} shipments but none could be keyed. Leaving the table unchanged.`);
 
@@ -71,7 +72,7 @@ function replaceFacilityRows(db: BaseDB, facilityId: string, rawRows: any[]): Pr
   return db.transaction("rw", ["shipments"], async () => {
     const existing = await db.table<DbRow, DbKey>("shipments").where("facilityId").equals(facilityId).toArray();
 
-    const staleKeys = diffStaleKeys(existing.map(keyOf), fresh.map(keyOf));
+    const staleKeys = diffStaleKeys(existing.filter((row) => !stage || row.stage === stage).map(keyOf), fresh.map(keyOf));
     if(staleKeys.length) {await db.table("shipments").bulkDelete(staleKeys);}
 
     const changed = changedRows(fresh, existing, shipmentEntity);
@@ -91,16 +92,13 @@ export const shipmentsDomain = defineSyncDomain({
     // Without a facility there is nothing to scope the prune by, so leave the table alone.
     if(!args.facilityId) {return 0;}
     const db = getFulfillmentDb(ctx.omsInstance);
-    const [inProgress, completed] = await Promise.all([
-      fetchStage(ctx, args, SHIPMENT_STAGE.IN_PROGRESS),
-      fetchStage(ctx, args, SHIPMENT_STAGE.COMPLETED)
-    ]);
+    const stages = args.stage ? [args.stage] : Object.keys(STAGE_FILTERS);
+    if(stages.some((stage) => !STAGE_FILTERS[stage])) {return 0;}
     const facilityId = args.facilityId;
-    const rows = [
-      ...inProgress.map((shipment) => toShipmentRaw(shipment, SHIPMENT_STAGE.IN_PROGRESS, facilityId)),
-      ...completed.map((shipment) => toShipmentRaw(shipment, SHIPMENT_STAGE.COMPLETED, facilityId))
-    ];
+    const rows = (await Promise.all(stages.map(async (stage) =>
+      (await fetchStage(ctx, args, stage)).map((shipment) => toShipmentRaw(shipment, stage, facilityId))
+    ))).flat();
 
-    return replaceFacilityRows(db, facilityId, rows);
+    return replaceFacilityRows(db, facilityId, rows, args.stage);
   }
 });

@@ -51,7 +51,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { translate, emitter, logger, useNotificationStore, useAuth, i18n, useSessionChangeAlert, useAppUpdate } from "@common";
 import { Settings } from "luxon";
 import { init } from "@module-federation/runtime";
-import { focusLiveOrders, startLiveOrdersSync, syncMasterFacilities } from "@/db/appDbSync";
+import { startLiveOrdersSync, syncMasterFacilities } from "@/db/appDbSync";
 import { useUserStore } from "@/store/user";
 import { useProductStore } from "@/store/productStore";
 import router from './router';
@@ -159,11 +159,6 @@ const facilityIdsKey = () => {
 };
 watch(facilityIdsKey, () => {
   void syncMasterFacilities(useProductStore().getFacilities);
-});
-// The sync follows the facility being worked in, so a switch made elsewhere has its orders in by the time Open shows them.
-// The product store follows too: a switch sets it only once the new facility's stores load.
-watch(() => [useProductStore().getCurrentFacility?.facilityId, useProductStore().getCurrentProductStore?.productStoreId], ([facilityId, productStoreId]) => {
-  if(facilityId) {void focusLiveOrders(facilityId, productStoreId);}
 });
 
 onUnmounted(() => {

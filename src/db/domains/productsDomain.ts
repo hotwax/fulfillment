@@ -100,23 +100,27 @@ export const productsDomain = defineSyncDomain({
   syncClass: "A",
   table: "products",
 
-  // With a facility, only the products its orders' items reference.
-  async sync(ctx: SyncContext, args: { facilityId?: string } = {}) {
+  // Only products referenced by the active page's source and shipment stage.
+  async sync(ctx: SyncContext, args: { facilityId?: string; source?: "orders" | "shipments"; stage?: string } = {}) {
     const db = getFulfillmentDb(ctx.omsInstance);
-    const shipGroups = args.facilityId
-      ? new Set((await db.table<DbRow, DbKey>("orders").where("facilityId").equals(args.facilityId).primaryKeys()).map(canonicalKey))
-      : undefined;
     const referenced = new Set<string>();
-    await db.table<DbRow, DbKey>("orderItems").each((item) => {
-      if(item.productId && (!shipGroups || shipGroups.has(canonicalKey([String(item.orderId), String(item.shipGroupSeqId)])))) {referenced.add(String(item.productId));}
-    });
-    // The In Progress and Completed pages show the products of the shipments too.
-    const shipments = args.facilityId
-      ? await db.table<DbRow, DbKey>("shipments").where("facilityId").equals(args.facilityId).toArray()
-      : await db.table<DbRow, DbKey>("shipments").toArray();
-    for(const row of shipments) {
-      for(const item of (row.shipment as any)?.items ?? []) {
-        if(item?.productId) {referenced.add(String(item.productId));}
+    if(args.source !== "shipments") {
+      const shipGroups = args.facilityId
+        ? new Set((await db.table<DbRow, DbKey>("orders").where("facilityId").equals(args.facilityId).primaryKeys()).map(canonicalKey))
+        : undefined;
+      await db.table<DbRow, DbKey>("orderItems").each((item) => {
+        if(item.productId && (!shipGroups || shipGroups.has(canonicalKey([String(item.orderId), String(item.shipGroupSeqId)])))) {referenced.add(String(item.productId));}
+      });
+    }
+    if(args.source !== "orders") {
+      const shipments = args.facilityId
+        ? await db.table<DbRow, DbKey>("shipments").where("facilityId").equals(args.facilityId).toArray()
+        : await db.table<DbRow, DbKey>("shipments").toArray();
+      for(const row of shipments) {
+        if(args.stage && row.stage !== args.stage) {continue;}
+        for(const item of (row.shipment as any)?.items ?? []) {
+          if(item?.productId) {referenced.add(String(item.productId));}
+        }
       }
     }
     const written = await syncProducts(db, ctx, [...referenced]);
