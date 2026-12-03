@@ -7,6 +7,7 @@ import { federation } from '@module-federation/vite'
 import { ideTraceVue } from 'chrome-ide-trace/vite'
 import { versionInfoUtil } from '../../common/utils/versionInfoUtil'
 import { commonEnvPlugin } from '../../common/vite/commonEnvPlugin'
+import { appUpdatePwaOptions } from '../../common/vite/appUpdatePwa'
 import pkg from './package.json'
 import { VitePWA } from 'vite-plugin-pwa'
 import manifest from "./manifest.json"
@@ -40,14 +41,8 @@ export default defineConfig(({ mode }) => {
         'pinia': { singleton: true }
       }
     }),
-    VitePWA({
-      registerType: "autoUpdate",
-      selfDestroying: true,
-      manifest: manifest as any,
-      devOptions: {
-        enabled: true
-      }
-    })
+    // The framework's detect-only update worker: no caching; useAppUpdate (App.vue) registers it.
+    VitePWA(appUpdatePwaOptions({ manifest }))
   ],
   define: {
     'import.meta.env.VITE_APP_VERSION_INFO': JSON.stringify(JSON.stringify(versionInfoUtil.getVersionInfo(pkg.version)))
