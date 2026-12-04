@@ -37,12 +37,12 @@
               <p v-if="methodDaysText" data-testid="method-delivery-days">{{ methodDaysText }}</p>
             </ion-label>
           </ion-item>
-          <ion-item v-if="orderEstimate" lines="full" data-testid="order-delivery-estimate">
+          <ion-item v-if="shownEstimate" lines="full" data-testid="order-delivery-estimate">
             <ion-icon :icon="calendarOutline" slot="start" />
             <ion-label>
               <p class="overline">{{ translate("Estimated delivery") }}</p>
-              {{ formatDeliveryDate(orderEstimate.date) }}
-              <p>{{ orderEstimateSourceText }}</p>
+              {{ formatDeliveryDate(shownEstimate.date) }}
+              <p v-if="shownEstimate.source !== 'label'">{{ orderEstimateSourceText }}</p>
             </ion-label>
           </ion-item>
           <ion-list v-if="packageViews.length" data-testid="package-details">
@@ -564,6 +564,13 @@ const methodDaysText = computed(() => {
 
   return days === 1 ? translate("1 delivery day") : translate("{count} delivery days", { count: days });
 });
+// After the label is bought, only the date of the bought service is shown.
+const labelEstimateDate = computed(() => toIsoDate(shipmentDetails.value?.routeSegEstimatedArrivalDate));
+const shownEstimate = computed(() => {
+  if(!isLabelAccepted.value) {return orderEstimate.value;}
+
+  return labelEstimateDate.value ? { date: labelEstimateDate.value, source: "label" } : undefined;
+});
 const orderEstimateSourceText = computed(() => {
   if(orderEstimate.value?.source === "shipGroup") {return translate("From the ship group of the order");}
 
@@ -797,6 +804,11 @@ async function generateLabel(shippingRate: any) {
     }
     if(shippingRate.gatewayRateId) {
       payload.gatewayRateId = shippingRate.gatewayRateId;
+    }
+    // The carrier's delivery date for this service, saved on the route segment. Only the day matters, so it is sent at noon to keep it on that day in any time zone.
+    const deliveryDate = toIsoDate(shippingRate.estimatedDeliveryDate);
+    if(deliveryDate) {
+      payload.estimatedArrivalDate = `${deliveryDate} 12:00:00`;
     }
 
     const resp = await orderStore.updateRouteShipmentCarrierAndMethod(payload);
