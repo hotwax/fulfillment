@@ -255,9 +255,9 @@ export const useTransferOrderStore = defineStore("transferorder", {
       });
     },
     // Changes the box and/or the weight of one package of a transfer shipment. The backend refuses once a label is bought.
-    async updateShipmentPackage({ shipmentId, shipmentPackageSeqId, ...changes }: { shipmentId: string, shipmentPackageSeqId: string, shipmentBoxTypeId?: string, weight?: number, weightUomId?: string }) {
+    async updateShipmentPackage({ shipmentId, shipmentPackageSeqId, ...changes }: { shipmentId: string, shipmentPackageSeqId: string, shipmentBoxTypeId?: string, boxLength?: number, boxWidth?: number, boxHeight?: number, dimensionUomId?: string, weight?: number, weightUomId?: string }) {
       return api({
-        url: `poorti/transferShipments/${shipmentId}/packages/${shipmentPackageSeqId}`,
+        url: `poorti/shipments/${shipmentId}/shipmentPackages/${shipmentPackageSeqId}`,
         method: "put",
         data: changes
       })

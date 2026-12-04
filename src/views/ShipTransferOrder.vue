@@ -636,7 +636,10 @@ async function savePackage(packageView: PackageView, changes: { shipmentBoxTypeI
 
   isSavingPackage.value = true;
   try {
-    const resp = await transferOrderStore.updateShipmentPackage({ shipmentId, shipmentPackageSeqId: packageView.shipmentPackageSeqId, ...changes });
+    // The package keeps the size of its box, so a new box sends its size with it.
+    const boxType = boxTypes.value.find((candidate: any) => candidate.shipmentBoxTypeId === changes.shipmentBoxTypeId);
+    const boxSize = boxType ? { boxLength: boxType.boxLength, boxWidth: boxType.boxWidth, boxHeight: boxType.boxHeight, dimensionUomId: boxType.dimensionUomId } : {};
+    const resp = await transferOrderStore.updateShipmentPackage({ shipmentId, shipmentPackageSeqId: packageView.shipmentPackageSeqId, ...changes, ...boxSize });
     if(commonUtil.hasError(resp)) {throw resp.data;}
 
     await fetchShipmentOrderDetail(shipmentId);
