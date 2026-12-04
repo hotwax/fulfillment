@@ -543,6 +543,7 @@
   "package": "package",
   "Package": "Package",
   "Package updated": "Package updated",
+  "Void the shipping label before changing the package": "Void the shipping label before changing the package",
   "Package {number}": "Package {number}",
   "Package {number}, estimated weight": "Package {number}, estimated weight",
   "packages": "packages",

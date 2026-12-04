@@ -634,6 +634,13 @@ async function editPackage(packageView: PackageView, index: number) {
 async function savePackage(packageView: PackageView, changes: { shipmentBoxTypeId?: string; weight?: number; weightUomId?: string }) {
   if(isBusy.value) {return;}
 
+  // The label may have been bought elsewhere while the modal was open.
+  await fetchShipmentOrderDetail(shipmentId);
+  if(isLabelAccepted.value) {
+    commonUtil.showToast(translate("Void the shipping label before changing the package"));
+    return;
+  }
+
   isSavingPackage.value = true;
   try {
     // The package keeps the size of its box, so a new box sends its size with it.
