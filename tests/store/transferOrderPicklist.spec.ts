@@ -9,7 +9,7 @@ vi.mock("@common", () => ({
   api: apiMock,
   commonUtil: {
     getErrorMessage: () => "",
-    getMaargBaseURL: () => "https://maarg.test/",
+    getMaargHostURL: () => "https://maarg.test",
     hasError: () => false,
     isAppEmbedded: isAppEmbeddedMock,
     showToast: vi.fn()
@@ -46,7 +46,7 @@ describe("printTransferOrderPicklist", () => {
 
     await useTransferOrderStore().printTransferOrderPicklist("TO1001");
 
-    expect(apiMock).toHaveBeenCalledWith(expect.objectContaining({ url: "/fop/apps/pdf/PrintTransferOrderPicklist", params: { orderId: "TO1001" } }));
+    expect(apiMock).toHaveBeenCalledWith(expect.objectContaining({ baseURL: "https://maarg.test", url: "/fop/apps/pdf/PrintTransferOrderPicklist", params: { orderId: "TO1001" } }));
     expect(redirectMock).toHaveBeenCalledWith("blob:picklist");
     expect(windowOpenMock).not.toHaveBeenCalled();
   });

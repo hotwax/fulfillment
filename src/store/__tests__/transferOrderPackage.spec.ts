@@ -23,13 +23,13 @@ beforeEach(() => {
 });
 
 describe("updateShipmentPackage", () => {
-  it("puts only the changes to the package of the shipment", async () => {
+  it("puts the changes to the package of the shipment", async () => {
     const { useTransferOrderStore } = await import("@/store/transferorder");
 
     await useTransferOrderStore().updateShipmentPackage({ shipmentId: "M104185", shipmentPackageSeqId: "01", shipmentBoxTypeId: "LARGE_BOX", weight: 25, weightUomId: "WT_lb" });
 
     expect(apiMock).toHaveBeenCalledWith({
-      url: "poorti/transferShipments/M104185/packages/01",
+      url: "poorti/shipments/M104185/shipmentPackages/01",
       method: "put",
       data: { shipmentBoxTypeId: "LARGE_BOX", weight: 25, weightUomId: "WT_lb" }
     });
