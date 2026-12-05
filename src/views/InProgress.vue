@@ -247,7 +247,7 @@
 </template>
 
 <script setup lang="ts">
-import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonItem, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonLabel, IonMenuButton, IonNote, IonPage, IonRow, IonRadio, IonRadioGroup, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, popoverController, modalController, onIonViewWillEnter } from "@ionic/vue";
+import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonItem, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonLabel, IonMenuButton, IonNote, IonPage, IonRow, IonRadio, IonRadioGroup, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, popoverController, modalController, onIonViewDidLeave, onIonViewWillEnter } from "@ionic/vue";
 import { computed, ref, watch } from "vue";
 import { addOutline, caretDownOutline, chevronUpOutline, checkmarkDoneOutline, closeCircleOutline, cubeOutline, ellipsisVerticalOutline, gift, giftOutline, listOutline, pencilOutline, optionsOutline, pricetagOutline, printOutline, trashBinOutline } from "ionicons/icons";
 import PackagingPopover from "@/views/PackagingPopover.vue";
@@ -270,6 +270,7 @@ import { onBeforeRouteLeave } from "vue-router";
 import router from "@/router";
 import { useOrderStore } from "@/store/order";
 import { useCarrierStore } from "@/store/carrier";
+import { useLiveOrdersPolling } from "@/composables/useLiveOrdersPolling";
 import { useLiveShipments } from "@/composables/useLiveShipments";
 import { hideShipmentsLocally, refreshLiveOrders } from "@/db/appDbSync";
 import { PICKLISTS_DOMAIN, SHIPMENTS_DOMAIN } from "@/db/domains";
@@ -306,6 +307,10 @@ const infiniteScrollRef = ref();
 // The shipments are read from the app database, which the sync keeps current, so the page never fetches its own list.
 const currentFacilityId = computed(() => useProductStore().getCurrentFacility?.facilityId as string | undefined);
 const currentProductStoreId = computed(() => useProductStore().getCurrentProductStore?.productStoreId as string | undefined);
+const polling = useLiveOrdersPolling("in-progress", currentFacilityId, currentProductStoreId);
+onIonViewWillEnter(polling.activate);
+onIonViewDidLeave(polling.deactivate);
+
 const live = useLiveShipments({ facilityId: currentFacilityId, productStoreId: currentProductStoreId, stage: SHIPMENT_STAGE.IN_PROGRESS });
 const picklists = live.picklists;
 const isLoaded = live.loaded;

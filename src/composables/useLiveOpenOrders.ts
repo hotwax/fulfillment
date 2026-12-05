@@ -1,8 +1,8 @@
 import type { DbRow } from "@common/db";
-import { type Ref, computed, markRaw, watch } from "vue";
+import { type Ref, computed, markRaw } from "vue";
 import { useCachedLiveEntity } from "@/composables/useCachedLiveEntity";
 import { useProductCacheBridge } from "@/composables/useProductCacheBridge";
-import { focusLiveOrders, liveOrdersStatus } from "@/db/appDbSync";
+import { liveOrdersStatus } from "@/db/appDbSync";
 import { deviceSettings } from "@/db/deviceSettings";
 import { ORDER_STAGE, fulfillmentDb, orderKeyOf } from "@/db/fulfillmentDb";
 import { liveOrdersLoad } from "@/utils/liveOrdersLoad";
@@ -48,11 +48,6 @@ export function useLiveOpenOrders(options: LiveOpenOrdersOptions) {
   const shipmentMethodRows = useCachedLiveEntity<DbRow>(fulfillmentDb.tables.shipmentMethodTypes, undefined, () => "shipmentMethodTypes").records;
   // A failed read counts as loaded, so the page doesn't wait on it for ever.
   const hydrated = computed(() => !!options.facilityId.value && (orders.hydrated.value || !!orders.error.value));
-
-  // The facility on screen gets its items and products first.
-  watch(options.facilityId, (facilityId) => {
-    if(facilityId) {void focusLiveOrders(facilityId, options.productStoreId.value);}
-  }, { immediate: true });
 
   const productsById = computed(() => new Map(productRows.value.map((row) => [String(row.productId), row as any])));
   const productVersions = computed(() => new Map(productRows.value.map((row) => [String(row.productId), Number(row.syncedAt) || 0])));
