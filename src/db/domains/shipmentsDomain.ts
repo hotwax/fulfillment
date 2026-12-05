@@ -7,6 +7,7 @@ import { diffStaleKeys, entityKeyOf, isUnkeyableFetch, projectRows } from "@comm
 import { defineSyncDomain } from "@common/db/sync/defineSyncDomain";
 import type { DbKey, DbRow, SyncContext } from "@common/db/types";
 import { SHIPMENT_STAGE, fulfillmentDb, getFulfillmentDb } from "../fulfillmentDb";
+import type { ShipmentQueueScope } from "../shipmentQueue";
 import { changedRows } from "./rowSync";
 
 export const SHIPMENTS_DOMAIN = "shipments";
@@ -14,19 +15,13 @@ export const SHIPMENTS_DOMAIN = "shipments";
 const shipmentEntity = fulfillmentDb.entities.shipments;
 const SHIPMENT_BATCH_SIZE = 100;
 
-interface ShipmentsArgs {
-  facilityId?: string;
-  productStoreId?: string;
-  stage?: string;
-}
-
 // What each stage asks the API for: approved shipments of approved orders, and packed shipments.
 const STAGE_FILTERS: Record<string, Record<string, unknown>> = {
   [SHIPMENT_STAGE.IN_PROGRESS]: { statusId: "SHIPMENT_APPROVED", orderStatusId: "ORDER_APPROVED" },
   [SHIPMENT_STAGE.COMPLETED]: { statusId: "SHIPMENT_PACKED" }
 };
 
-function fetchStage(ctx: SyncContext, args: ShipmentsArgs, stage: string): Promise<any[]> {
+function fetchStage(ctx: SyncContext, args: ShipmentQueueScope, stage: string): Promise<any[]> {
   return pageAll({
     ctx,
     url: "poorti/shipments",
@@ -88,17 +83,22 @@ export const shipmentsDomain = defineSyncDomain({
   syncClass: "A",
   table: "shipments",
 
-  async sync(ctx: SyncContext, args: ShipmentsArgs = {}) {
+  async sync(ctx: SyncContext, args: ShipmentQueueScope = {}) {
     // Without a facility there is nothing to scope the prune by, so leave the table alone.
     if(!args.facilityId) {return 0;}
-    const db = getFulfillmentDb(ctx.omsInstance);
     const stages = args.stage ? [args.stage] : Object.keys(STAGE_FILTERS);
     if(stages.some((stage) => !STAGE_FILTERS[stage])) {return 0;}
-    const facilityId = args.facilityId;
-    const rows = (await Promise.all(stages.map(async (stage) =>
-      (await fetchStage(ctx, args, stage)).map((shipment) => toShipmentRaw(shipment, stage, facilityId))
-    ))).flat();
+    try {
+      const db = getFulfillmentDb(ctx.omsInstance);
+      const facilityId = args.facilityId;
+      const rows = (await Promise.all(stages.map(async (stage) =>
+        (await fetchStage(ctx, args, stage)).map((shipment) => toShipmentRaw(shipment, stage, facilityId))))).flat();
 
-    return replaceFacilityRows(db, facilityId, rows, args.stage);
+      return await replaceFacilityRows(db, facilityId, rows, args.stage);
+    } finally {
+      // A domain-level timestamp cannot identify which facility/stage succeeded or failed.
+      // Report settlement only after the scoped request and its database writes have finished.
+      if(typeof self !== "undefined") {self.postMessage({ type: "shipment-queue-settled", ...args });}
+    }
   }
 });

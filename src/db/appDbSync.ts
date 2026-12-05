@@ -5,9 +5,11 @@ import { LIVE_ORDERS_CHANNEL, OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PICKLISTS_
 import type { LiveOrdersPage } from "./domains";
 import { fulfillmentDb, orderKeyOf } from "./fulfillmentDb";
 import fulfillmentSyncWorkerUrl from "./fulfillmentSync.worker.ts?worker&url";
+import { shipmentQueueKey } from "./shipmentQueue";
 
 export const liveOrdersStatus = reactive({
   running: false,
+  shipmentQueuesSettled: {} as Record<string, boolean>,
   // The last open orders sync whose items are in too.
   lastSyncAt: 0,
   // This session's first open orders sync.
@@ -24,6 +26,8 @@ let activeOms = "";
 let starting: Promise<void> | null = null;
 let openOrdersSyncedAt = 0;
 let pageOwner: string | undefined;
+// The owner actually registered with the worker can differ while a page has no facility yet.
+let registeredOwner: string | undefined;
 let focusedPage: LiveOrdersPage | undefined;
 let scopeUpdate: Promise<void> = Promise.resolve();
 let sessionGeneration = 0;
@@ -39,6 +43,14 @@ const appDbSync = setupAppDbSync({
   db: fulfillmentDb,
   getWorkerUrl: () => new URL(fulfillmentSyncWorkerUrl, import.meta.url),
   onStatus: (status) => {
+    if(status.type === "shipment-queue-settled") {
+      const key = shipmentQueueKey(status);
+      if(liveOrdersStatus.running && (focusedPage === "in-progress" || focusedPage === "completed") && key === shipmentQueueKey({ facilityId: focusedFacilityId, productStoreId: focusedProductStoreId, stage: focusedPage })) {
+        liveOrdersStatus.shipmentQueuesSettled[key] = true;
+      }
+
+      return;
+    }
     if(status.type !== "sync-end" || status.current === false) {return;}
     // The worker's clock, as the facility announcements use.
     if(status.domain === OPEN_ORDERS_DOMAIN) {
@@ -77,9 +89,20 @@ function updateLiveDomains(): Promise<void> {
   scopeUpdate = scopeUpdate.catch(() => undefined).then(async () => {
     if(!liveOrdersStatus.running || !appDbSync.syncService()) {return;}
     if(!pageOwner) {return;}
+    if(registeredOwner && registeredOwner !== pageOwner) {
+      await appDbSync.deactivateSyncDomains(registeredOwner);
+      registeredOwner = undefined;
+    }
+    if(!liveOrdersStatus.running) {return;}
     const domains = activeDomains();
-    if(domains.length) {await appDbSync.activateSyncDomains(domains, pageOwner);}
-    else {await appDbSync.deactivateSyncDomains(pageOwner);}
+    if(domains.length) {
+      const owner = pageOwner;
+      await appDbSync.activateSyncDomains(domains, owner);
+      registeredOwner = owner;
+    } else if(registeredOwner) {
+      await appDbSync.deactivateSyncDomains(registeredOwner);
+      registeredOwner = undefined;
+    }
   });
 
   return scopeUpdate;
@@ -119,6 +142,10 @@ export async function startLiveOrdersSync(facilities: any[], facilityId?: string
 
 // Only the visible Ionic page may update worker scope.
 export async function setLiveOrdersPage(owner: string, page: LiveOrdersPage, facilityId?: string, productStoreId?: string): Promise<void> {
+  if(owner !== pageOwner || page !== focusedPage || facilityId !== focusedFacilityId || productStoreId !== focusedProductStoreId) {
+    // Reset synchronously: the worker's domain-level reset arrives too late to prevent an empty-state flash.
+    liveOrdersStatus.shipmentQueuesSettled = {};
+  }
   pageOwner = owner;
   focusedPage = page;
   focusedFacilityId = facilityId;
@@ -176,6 +203,7 @@ export function hideShipmentsLocally(shipmentIds: string[]): void {
 export async function stopLiveOrdersSync(): Promise<void> {
   sessionGeneration += 1;
   liveOrdersStatus.running = false;
+  liveOrdersStatus.shipmentQueuesSettled = {};
   liveOrdersStatus.lastSyncAt = 0;
   liveOrdersStatus.firstSyncAt = 0;
   liveOrdersStatus.facilitySyncedAt = {};
@@ -187,7 +215,8 @@ export async function stopLiveOrdersSync(): Promise<void> {
   openOrdersSyncedAt = 0;
   starting = null;
   await scopeUpdate.catch(() => undefined);
-  if(pageOwner) {await appDbSync.deactivateSyncDomains(pageOwner).catch((error) => logger.error("Failed to stop the live order sync", error));}
+  if(registeredOwner) {await appDbSync.deactivateSyncDomains(registeredOwner).catch((error) => logger.error("Failed to stop the live order sync", error));}
+  registeredOwner = undefined;
   // Terminates the worker and clears the tables of the instance the sync started for.
   await appDbSync.stopAppDbSync();
   activeOms = "";

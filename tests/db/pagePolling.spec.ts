@@ -56,8 +56,10 @@ describe("page-specific polling", () => {
     await facade.startLiveOrdersSync(facilities, "F1", "S1");
     await facade.setLiveOrdersPage("open:1", "open", "F1", "S1");
     await facade.setLiveOrdersPage("completed:2", "completed", "F1", "S1");
+    expect(sync.deactivateSyncDomains).toHaveBeenCalledOnce();
+    expect(sync.deactivateSyncDomains).toHaveBeenCalledWith("open:1");
     await facade.clearLiveOrdersPage("open:1");
-    expect(sync.deactivateSyncDomains).not.toHaveBeenCalled();
+    expect(sync.deactivateSyncDomains).toHaveBeenCalledOnce();
     expect(latestDomains().map((domain: any) => domain.name)).toEqual(["shipments", "products"]);
     await facade.refreshLiveOrders();
     expect(sync.resyncDomain.mock.calls.map(([name]) => name)).toEqual(["shipments", "products"]);

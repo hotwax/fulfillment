@@ -4,8 +4,8 @@ import { type Ref, computed, reactive, watch } from "vue";
 import { useCachedLiveEntity } from "@/composables/useCachedLiveEntity";
 import { useProductCacheBridge } from "@/composables/useProductCacheBridge";
 import { liveOrdersStatus } from "@/db/appDbSync";
-import { SHIPMENTS_DOMAIN } from "@/db/domains";
 import { SHIPMENT_STAGE, fulfillmentDb } from "@/db/fulfillmentDb";
+import { shipmentQueueKey } from "@/db/shipmentQueue";
 import { useOrderStore } from "@/store/order";
 import { useProductStore as useAppProductStore } from "@/store/productStore";
 import { picklistView, sortShipments, toShipmentView } from "@/utils/shipmentView";
@@ -79,7 +79,8 @@ export function useLiveShipments(options: LiveShipmentsOptions) {
   const loaded = computed(() => {
     if(!hydrated.value) {return false;}
     if(shipments.value.length) {return true;}
-    return !liveOrdersStatus.running || !!serviceState.syncedAt[SHIPMENTS_DOMAIN] || !!serviceState.errors[SHIPMENTS_DOMAIN] || !!serviceState.errors.__start;
+
+    return !liveOrdersStatus.running || !!liveOrdersStatus.shipmentQueuesSettled[shipmentQueueKey({ facilityId: options.facilityId.value, productStoreId: options.productStoreId.value, stage: options.stage })] || !!serviceState.errors.__start;
   });
 
   // Gift card items show whether they are activated, which is known only to the server.
