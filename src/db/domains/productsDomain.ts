@@ -124,7 +124,7 @@ export const productsDomain = defineSyncDomain({
       }
     }
     const written = await syncProducts(db, ctx, [...referenced]);
-    if(args.facilityId) {announceFacilitySynced(args.facilityId);}
+    if(args.facilityId && !ctx.signal?.aborted) {announceFacilitySynced(args.facilityId);}
 
     return written;
   }

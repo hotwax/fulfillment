@@ -26,13 +26,13 @@ export function liveOrderDomains(page?: LiveOrdersPage, facilityId?: string, fac
   const poll = (name: string, args?: Record<string, unknown>): ActiveDomain => ({ name, intervalMs: LIVE_ORDERS_INTERVAL_MS, ...(args ? { args } : {}) });
   if(page === "transfer-orders") {return [poll(TRANSFER_ORDERS_DOMAIN, { facilityId })];}
   if(page === "open") {
-    // Items and products for the current facility first, followed by the rest of the open queue.
+    // Only the selected facility is on screen; fetch another facility when the user switches to it.
+    if(facilityIds.length && !facilityIds.includes(facilityId)) {return [];}
+
     return [
-      poll(OPEN_ORDERS_DOMAIN, { facilityIds }),
+      poll(OPEN_ORDERS_DOMAIN, { facilityIds: [facilityId] }),
       poll(ORDER_ITEMS_DOMAIN, { facilityId, only: true }),
       poll(PRODUCTS_DOMAIN, { facilityId, source: "orders" }),
-      poll(ORDER_ITEMS_DOMAIN, { facilityId }),
-      poll(PRODUCTS_DOMAIN, { source: "orders" }),
       { name: PICKERS_DOMAIN, intervalMs: PICKERS_INTERVAL_MS }
     ];
   }

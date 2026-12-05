@@ -1,5 +1,6 @@
 import { commonUtil, logger } from "@common";
 import { setupAppDbSync } from "@common/db";
+import { activationKey } from "@common/db/sync/syncRegistry";
 import { reactive } from "vue";
 import { LIVE_ORDERS_CHANNEL, OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PICKLISTS_DOMAIN, PRODUCTS_DOMAIN, SHIPMENTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, liveOrderDomains } from "./domains";
 import type { LiveOrdersPage } from "./domains";
@@ -14,6 +15,8 @@ export const liveOrdersStatus = reactive({
   lastSyncAt: 0,
   // This session's first open orders sync.
   firstSyncAt: 0,
+  ordersSyncedAtByFacility: {} as Record<string, number>,
+  itemsSyncedAtByFacility: {} as Record<string, number>,
   // When each facility's own items and products pass last finished.
   facilitySyncedAt: {} as Record<string, number>,
   // Orders a picklist just took, hidden until the confirming open orders pass has pruned them.
@@ -52,21 +55,26 @@ const appDbSync = setupAppDbSync({
       return;
     }
     if(status.type !== "sync-end" || status.current === false) {return;}
+    if(status.key && !activeDomains().some((domain) => activationKey(domain) === status.key)) {return;}
     // The worker's clock, as the facility announcements use.
     if(status.domain === OPEN_ORDERS_DOMAIN) {
       openOrdersSyncedAt = Number(status.at) || Date.now();
       liveOrdersStatus.firstSyncAt ||= openOrdersSyncedAt;
+      if(focusedFacilityId) {liveOrdersStatus.ordersSyncedAtByFacility[focusedFacilityId] = openOrdersSyncedAt;}
       liveOrdersStatus.hiddenOrderKeys.clear();
     }
     if(status.domain === SHIPMENTS_DOMAIN) {liveOrdersStatus.hiddenShipmentIds.clear();}
-    if(status.domain === ORDER_ITEMS_DOMAIN) {liveOrdersStatus.lastSyncAt = openOrdersSyncedAt;}
+    if(status.domain === ORDER_ITEMS_DOMAIN) {
+      liveOrdersStatus.lastSyncAt = openOrdersSyncedAt;
+      if(focusedFacilityId) {liveOrdersStatus.itemsSyncedAtByFacility[focusedFacilityId] = openOrdersSyncedAt;}
+    }
   }
 });
 export const createLiveOrdersOwner = (label: string): string => appDbSync.createSyncDomainOwner(label);
 
 if(typeof BroadcastChannel !== "undefined") {
   new BroadcastChannel(LIVE_ORDERS_CHANNEL).addEventListener("message", ({ data }) => {
-    if(data?.type === "facility-synced" && liveOrdersStatus.running) {liveOrdersStatus.facilitySyncedAt[data.facilityId] = data.at;}
+    if(data?.type === "facility-synced" && liveOrdersStatus.running && focusedPage === "open" && data.facilityId === focusedFacilityId) {liveOrdersStatus.facilitySyncedAt[data.facilityId] = data.at;}
   });
 }
 
@@ -206,6 +214,8 @@ export async function stopLiveOrdersSync(): Promise<void> {
   liveOrdersStatus.shipmentQueuesSettled = {};
   liveOrdersStatus.lastSyncAt = 0;
   liveOrdersStatus.firstSyncAt = 0;
+  liveOrdersStatus.ordersSyncedAtByFacility = {};
+  liveOrdersStatus.itemsSyncedAtByFacility = {};
   liveOrdersStatus.facilitySyncedAt = {};
   liveOrdersStatus.hiddenOrderKeys.clear();
   liveOrdersStatus.hiddenShipmentIds.clear();

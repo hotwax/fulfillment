@@ -29,14 +29,15 @@ export function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
-export async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
+export async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) => Promise<void>, signal?: AbortSignal): Promise<void> {
   let next = 0;
   const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while(next < items.length) {
+    while(next < items.length && !signal?.aborted) {
       const item = items[next++];
       try {
         await task(item);
       } catch (error) {
+        if(signal?.aborted) {return;}
         console.warn("[db] fulfillment sync task failed:", error);
       }
     }

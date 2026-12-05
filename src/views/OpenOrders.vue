@@ -205,7 +205,11 @@ const { allOrders, filteredOrders, visibleOrders, facets, dimensions, shipmentMe
 });
 
 // Orders cached by an earlier session stay stale until this session has synced.
-const isStale = () => !liveOrdersStatus.lastSyncAt || Date.now() - liveOrdersStatus.lastSyncAt > STALE_AFTER_MS;
+const isStale = () => {
+  const syncedAt = liveOrdersStatus.itemsSyncedAtByFacility[currentFacility.value?.facilityId] || 0;
+
+  return !syncedAt || Date.now() - syncedAt > STALE_AFTER_MS;
+};
 // A dimension with no values yet (for example tags before products load) stays hidden.
 const filterableDimensions = computed(() => dimensions.value.filter((dimension: any) => facets.value[dimension.id]?.length));
 

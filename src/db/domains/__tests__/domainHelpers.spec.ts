@@ -118,24 +118,23 @@ describe("order item keys", () => {
 });
 
 describe("liveOrderDomains", () => {
-  it("runs the facility on screen's own items and products before the rest of the queue's", () => {
+  it("polls only the selected facility and its item and product dependencies", () => {
     const domains = liveOrderDomains("open", "BROOKLYN", ["BROOKLYN", "QUEENS"], "STORE");
 
     expect(domains.map((domain) => [domain.name, domain.args])).toEqual([
-      [OPEN_ORDERS_DOMAIN, { facilityIds: ["BROOKLYN", "QUEENS"] }],
+      [OPEN_ORDERS_DOMAIN, { facilityIds: ["BROOKLYN"] }],
       [ORDER_ITEMS_DOMAIN, { facilityId: "BROOKLYN", only: true }],
       [PRODUCTS_DOMAIN, { facilityId: "BROOKLYN", source: "orders" }],
-      [ORDER_ITEMS_DOMAIN, { facilityId: "BROOKLYN" }],
-      [PRODUCTS_DOMAIN, { source: "orders" }],
       [PICKERS_DOMAIN, undefined]
     ]);
-    // Each activation keeps its own clock, so the facility's passes don't stop the queue's from running.
+    // Each dependency keeps an independent polling clock.
     expect(new Set(domains.map(activationKey)).size).toBe(domains.length);
   });
 
-  it("hands the open orders pass the user's facilities, and none until they are known", () => {
+  it("uses the selected facility even before the facility master list has loaded", () => {
     expect(liveOrderDomains("open", "QUEENS", ["QUEENS"])[0].args).toEqual({ facilityIds: ["QUEENS"] });
-    expect(liveOrderDomains("open", "QUEENS")[0].args).toEqual({ facilityIds: [] });
+    expect(liveOrderDomains("open", "QUEENS")[0].args).toEqual({ facilityIds: ["QUEENS"] });
+    expect(liveOrderDomains("open", "QUEENS", ["BROOKLYN"])).toEqual([]);
   });
 
   it("does not activate an unscoped queue without a facility", () => {

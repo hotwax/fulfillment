@@ -1,9 +1,10 @@
-import type { DbRow } from "@common/db";
-import { type Ref, computed, markRaw } from "vue";
+import { type DbRow, serviceState } from "@common/db";
+import { type Ref, computed, markRaw, reactive, watch } from "vue";
 import { useCachedLiveEntity } from "@/composables/useCachedLiveEntity";
 import { useProductCacheBridge } from "@/composables/useProductCacheBridge";
 import { liveOrdersStatus } from "@/db/appDbSync";
 import { deviceSettings } from "@/db/deviceSettings";
+import { OPEN_ORDERS_DOMAIN } from "@/db/domains";
 import { ORDER_STAGE, fulfillmentDb, orderKeyOf } from "@/db/fulfillmentDb";
 import { liveOrdersLoad } from "@/utils/liveOrdersLoad";
 import { type FilterSelections, OPEN_ORDER_FILTER_DIMENSIONS, filterOpenOrders, openOrderFacets } from "@/utils/openOrderFilters";
@@ -118,15 +119,15 @@ export function useLiveOpenOrders(options: LiveOpenOrdersOptions) {
   const visibleOrders = computed(() => filteredOrders.value.slice(0, Math.max(0, Number(options.pickSize.value) || 0)));
 
   // How far the facility's fill has come. A sync that never started leaves nothing to wait for.
-  const loadState = computed(() => {
+  const initialLoadState = computed(() => {
     if(!hydrated.value) {return { loaded: false };}
     const productStoreId = options.productStoreId.value;
     const facilityId = options.facilityId.value;
-    const firstSyncAt = liveOrdersStatus.firstSyncAt;
+    const firstSyncAt = facilityId ? liveOrdersStatus.ordersSyncedAtByFacility[facilityId] : 0;
     const productIds = new Set(allOrders.value.flatMap((order) => order.items.map((item: any) => String(item.productId))));
 
     return liveOrdersLoad({
-      synced: !!firstSyncAt || !liveOrdersStatus.running,
+      synced: !!firstSyncAt || !liveOrdersStatus.running || !!serviceState.errors[OPEN_ORDERS_DOMAIN] || !!serviceState.errors.__start,
       facilityPassed: !!facilityId && !!firstSyncAt && (liveOrdersStatus.facilitySyncedAt[facilityId] ?? 0) >= firstSyncAt,
       orders: orderRows.value.filter((row) => !productStoreId || !row.productStoreId || row.productStoreId === productStoreId).length,
       ordersWithItems: allOrders.value.length,
@@ -134,6 +135,19 @@ export function useLiveOpenOrders(options: LiveOpenOrdersOptions) {
       productsLoaded: [...productIds].filter((productId) => productsById.value.has(productId)).length
     });
   });
+
+  // Once a queue is usable, later worker passes update it without re-opening the initial progress bar.
+  const readyQueues = reactive(new Set<string>());
+  const queueKey = computed(() => JSON.stringify([options.facilityId.value, options.productStoreId.value]));
+  watch(() => ({ key: queueKey.value, running: liveOrdersStatus.running, hydrated: hydrated.value, cards: allOrders.value.length, loaded: initialLoadState.value.loaded }), (state) => {
+    if(!state.running) {
+      readyQueues.clear();
+
+      return;
+    }
+    if(state.hydrated && (state.cards > 0 || state.loaded)) {readyQueues.add(state.key);}
+  }, { immediate: true, flush: "sync" });
+  const loadState = computed(() => readyQueues.has(queueKey.value) ? { loaded: true, progress: 1 } : initialLoadState.value);
 
   return { hydrated, allOrders, filteredOrders, visibleOrders, facets, dimensions, shipmentMethodLabels, loadState };
 }

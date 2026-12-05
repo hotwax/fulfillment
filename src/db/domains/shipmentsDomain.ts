@@ -98,7 +98,7 @@ export const shipmentsDomain = defineSyncDomain({
     } finally {
       // A domain-level timestamp cannot identify which facility/stage succeeded or failed.
       // Report settlement only after the scoped request and its database writes have finished.
-      if(typeof self !== "undefined") {self.postMessage({ type: "shipment-queue-settled", ...args });}
+      if(!ctx.signal?.aborted && typeof self !== "undefined") {self.postMessage({ type: "shipment-queue-settled", ...args });}
     }
   }
 });

@@ -2,13 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
 import { liveOrderDomains } from "@/db/domains";
 
+const statusListener = vi.hoisted(() => ({ onStatus: null as any }));
+
 const sync = vi.hoisted(() => ({
   startAppDbSync: vi.fn(), syncService: vi.fn(), activateSyncDomains: vi.fn(), deactivateSyncDomains: vi.fn(),
   resyncDomain: vi.fn(), stopAppDbSync: vi.fn(), bootstrapState: { errors: {} },
   createSyncDomainOwner: vi.fn((label: string) => `${label}:${Math.random()}`)
 }));
 vi.mock("@common", () => ({ commonUtil: { getOMSInstanceName: () => "test" }, logger: { error: vi.fn() } }));
-vi.mock("@common/db", () => ({ setupAppDbSync: () => sync }));
+vi.mock("@common/db", () => ({ setupAppDbSync: (config: any) => {
+  statusListener.onStatus = config.onStatus;
+
+  return sync;
+} }));
 
 let facade: typeof import("@/db/appDbSync");
 const facilities = [{ facilityId: "F1" }, { facilityId: "F2" }];
@@ -122,4 +128,21 @@ describe("page-specific polling", () => {
     await facade.refreshLiveOrders();
     expect(sync.resyncDomain.mock.calls.map(([name]) => name)).toEqual(["ordersOpen"]);
   });
+});
+
+it("keeps picklist freshness scoped to the facility whose orders and items actually synced", async () => {
+  const { activationKey } = await import("@common/db/sync/syncRegistry");
+  await facade.startLiveOrdersSync(facilities, "F1", "S1");
+  await facade.setLiveOrdersPage("open:1", "open", "F1", "S1");
+  const orderStatus = { type: "sync-end", domain: "ordersOpen", key: activationKey({ name: "ordersOpen", args: { facilityIds: ["F1"] } }), at: 100 };
+  const itemStatus = { type: "sync-end", domain: "orderItems", key: activationKey({ name: "orderItems", args: { facilityId: "F1", only: true } }), at: 101 };
+  statusListener.onStatus(orderStatus);
+  statusListener.onStatus(itemStatus);
+  expect(facade.liveOrdersStatus.itemsSyncedAtByFacility.F1).toBe(100);
+  await facade.setLiveOrdersPage("open:1", "open", "F2", "S2");
+  // An old worker message can arrive before its activation-reset response.
+  statusListener.onStatus(orderStatus);
+  statusListener.onStatus(itemStatus);
+  expect(facade.liveOrdersStatus.ordersSyncedAtByFacility.F2).toBeUndefined();
+  expect(facade.liveOrdersStatus.itemsSyncedAtByFacility.F2).toBeUndefined();
 });
