@@ -18,22 +18,28 @@ const PICKERS_INTERVAL_MS = 5 * 60 * 1000;
 
 export const FULFILLMENT_SYNC_DOMAINS: SyncDomain[] = [commonDomains.shipmentMethodType, openOrdersDomain, orderItemsDomain, shipmentsDomain, picklistsDomain, pickersDomain, transferOrdersDomain, productsDomain];
 
-// In tick order: items follow orders, products follow items. The facility on screen gets a pass of its own for
-// both first, so its cards are complete before the rest of the queue's items are fetched.
-// The open orders pass reads the user's facilities from its args, since the worker can't read the store. The facility on
-// screen also gets its in progress and packed shipments and their picklists, ahead of the products they reference.
-export const liveOrderDomains = (facilityId?: string, facilityIds: string[] = [], productStoreId?: string): ActiveDomain[] => [
-  { name: OPEN_ORDERS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS, args: { facilityIds } },
-  ...(facilityId
-    ? [
-      { name: SHIPMENTS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS, args: { facilityId, productStoreId } },
-      { name: PICKLISTS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS, args: { facilityId, productStoreId } },
-      { name: TRANSFER_ORDERS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS, args: { facilityId } },
-      { name: ORDER_ITEMS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS, args: { facilityId, only: true } },
-      { name: PRODUCTS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS, args: { facilityId } }
-    ]
-    : []),
-  { name: ORDER_ITEMS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS, args: { facilityId } },
-  { name: PRODUCTS_DOMAIN, intervalMs: LIVE_ORDERS_INTERVAL_MS },
-  { name: PICKERS_DOMAIN, intervalMs: PICKERS_INTERVAL_MS }
-];
+// A route owns only the queue and dependencies it displays. Detail/settings pages fetch their own data.
+export type LiveOrdersPage = "open" | "in-progress" | "completed" | "transfer-orders";
+
+export function liveOrderDomains(page?: LiveOrdersPage, facilityId?: string, facilityIds: string[] = [], productStoreId?: string): ActiveDomain[] {
+  if(!page || !facilityId) {return [];}
+  const poll = (name: string, args?: Record<string, unknown>): ActiveDomain => ({ name, intervalMs: LIVE_ORDERS_INTERVAL_MS, ...(args ? { args } : {}) });
+  if(page === "transfer-orders") {return [poll(TRANSFER_ORDERS_DOMAIN, { facilityId })];}
+  if(page === "open") {
+    // Only the selected facility is on screen; fetch another facility when the user switches to it.
+    if(facilityIds.length && !facilityIds.includes(facilityId)) {return [];}
+
+    return [
+      poll(OPEN_ORDERS_DOMAIN, { facilityIds: [facilityId] }),
+      poll(ORDER_ITEMS_DOMAIN, { facilityId, only: true }),
+      poll(PRODUCTS_DOMAIN, { facilityId, source: "orders" }),
+      { name: PICKERS_DOMAIN, intervalMs: PICKERS_INTERVAL_MS }
+    ];
+  }
+
+  return [
+    poll(SHIPMENTS_DOMAIN, { facilityId, productStoreId, stage: page }),
+    ...(page === "in-progress" ? [poll(PICKLISTS_DOMAIN, { facilityId, productStoreId })] : []),
+    poll(PRODUCTS_DOMAIN, { facilityId, source: "shipments", stage: page })
+  ];
+}

@@ -37,7 +37,7 @@ function fetchOpenOrders(ctx: SyncContext, facilityIds: string[], filters: Recor
   });
 }
 
-function replaceOpenRows(db: BaseDB, rawRows: any[]): Promise<number> {
+function replaceOpenRows(db: BaseDB, rawRows: any[], facilityIds: string[]): Promise<number> {
   if(isUnkeyableFetch(rawRows, orderEntity)) {
     console.warn(`[db] ${OPEN_ORDERS_DOMAIN}: fetched ${rawRows.length} orders but none could be keyed. Leaving the table unchanged.`);
 
@@ -47,7 +47,8 @@ function replaceOpenRows(db: BaseDB, rawRows: any[]): Promise<number> {
   const keyOf = (row: DbRow) => entityKeyOf(row, orderEntity) as DbKey;
 
   return db.transaction("rw", ["orders", "orderItems"], async () => {
-    const existing = await db.table<DbRow, DbKey>("orders").where("stage").equals(ORDER_STAGE.OPEN).toArray();
+    const existing = (await db.table<DbRow, DbKey>("orders").where("stage").equals(ORDER_STAGE.OPEN).toArray())
+      .filter((row) => facilityIds.includes(String(row.facilityId)));
 
     const staleKeys = diffStaleKeys(existing.map(keyOf), fresh.map(keyOf));
     if(staleKeys.length) {
@@ -68,7 +69,7 @@ export const openOrdersDomain = defineSyncDomain({
   syncClass: "A",
   table: "orders",
 
-  // The facilities are the user's whole list, handed over as args by the main thread.
+  // The main thread scopes this pass to the selected facility. Other cached facilities are preserved.
   async sync(ctx: SyncContext, args: { facilityIds?: string[] } = {}) {
     const db = getFulfillmentDb(ctx.omsInstance);
     const facilityIds = (args.facilityIds ?? []).map(String);
@@ -78,6 +79,6 @@ export const openOrdersDomain = defineSyncDomain({
     // The bucket leaves priority orders out unless asked for them.
     const [orders, priorityOrders] = await Promise.all([fetchOpenOrders(ctx, facilityIds), fetchOpenOrders(ctx, facilityIds, { isPriority: true })]);
 
-    return replaceOpenRows(db, [...orders, ...priorityOrders]);
+    return replaceOpenRows(db, [...orders, ...priorityOrders].filter((order) => facilityIds.includes(String(order.facilityId))), facilityIds);
   }
 });

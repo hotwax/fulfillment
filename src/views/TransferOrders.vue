@@ -102,7 +102,7 @@
 
 <script setup lang="ts">
 import { translate } from "@common";
-import { IonBadge, IonButton, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonList, IonMenuButton, IonPage, IonSearchbar, IonSegment, IonSegmentButton, IonSkeletonText, IonTitle, IonToolbar, modalController, onIonViewWillEnter } from "@ionic/vue";
+import { IonBadge, IonButton, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonList, IonMenuButton, IonPage, IonSearchbar, IonSegment, IonSegmentButton, IonSkeletonText, IonTitle, IonToolbar, modalController, onIonViewDidLeave, onIonViewWillEnter } from "@ionic/vue";
 import { computed, ref, watch } from "vue";
 import { addOutline, informationCircleOutline } from "ionicons/icons";
 
@@ -111,6 +111,7 @@ import { useUserStore } from "@/store/user";
 import Actions from "@/authorization/actions";
 import { DateTime } from "luxon";
 import CreateTransferOrderModal from "@/components/CreateTransferOrderModal.vue";
+import { useLiveOrdersPolling } from "@/composables/useLiveOrdersPolling";
 import { useLiveTransferOrders } from "@/composables/useLiveTransferOrders";
 import { useTransferOrderStore } from "@/store/transferorder";
 import { TRANSFER_ORDER_PAGE_SIZE } from "@/utils/transferOrderView";
@@ -130,6 +131,10 @@ const currentFacilityId = computed(() => currentFacility.value?.facilityId as st
 // Shipping a packed shipment opens the ship page, which has no permission check of its own, so the entry needs the same permission as creating a shipment from the transfer order detail
 const canShipPackedShipments = computed(() => useUserStore().hasPermission(Actions.APP_TRANSFER_ORDER_UPDATE));
 const currentProductStoreId = computed(() => useAppProductStore().getCurrentProductStore?.productStoreId as string | undefined);
+const polling = useLiveOrdersPolling("transfer-orders", currentFacilityId, currentProductStoreId);
+onIonViewWillEnter(polling.activate);
+onIonViewDidLeave(polling.deactivate);
+
 const live = useLiveTransferOrders({ facilityId: currentFacilityId, productStoreId: currentProductStoreId, stage: selectedSegment, query: queryString });
 const isLoaded = live.loaded;
 const visibleOrders = computed(() => live.orders.value.slice(0, (viewIndex.value + 1) * TRANSFER_ORDER_PAGE_SIZE));

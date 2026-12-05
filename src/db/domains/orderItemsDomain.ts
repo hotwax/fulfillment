@@ -69,7 +69,7 @@ export const orderItemsDomain = defineSyncDomain({
 
     const ordered = hydrationOrder(due, args.facilityId);
     const pass = args.only ? ordered : ordered.slice(0, ORDERS_PER_PASS);
-    await runWithConcurrency(pass, ITEM_FETCH_CONCURRENCY, (order) => syncItemsOf(db, ctx, order));
+    await runWithConcurrency(pass, ITEM_FETCH_CONCURRENCY, (order) => syncItemsOf(db, ctx, order), ctx.signal);
 
     return pass.length;
   }

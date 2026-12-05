@@ -140,10 +140,11 @@
 </template>
 
 <script setup lang="ts">
-import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonProgressBar, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewWillEnter, popoverController } from "@ionic/vue";
+import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonProgressBar, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewDidLeave, onIonViewWillEnter, popoverController } from "@ionic/vue";
 import { computed, nextTick, ref } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { caretDownOutline, chevronUpOutline, cubeOutline, listOutline, notificationsOutline, optionsOutline, pricetagOutline, printOutline } from "ionicons/icons";
+import { useLiveOrdersPolling } from "@/composables/useLiveOrdersPolling";
 import { useLiveOpenOrders } from "@/composables/useLiveOpenOrders";
 import { liveOrdersStatus, refreshLiveOrders } from "@/db/appDbSync";
 import type { FilterSelections } from "@/utils/openOrderFilters";
@@ -189,16 +190,26 @@ const currentProductStore = computed(() => useAppProductStore().getCurrentProduc
 const productIdentificationPref = computed(() => useAppProductStore().getProductIdentificationPref);
 
 // Until the facility's fill is done, an empty local queue doesn't mean the facility has no orders.
+const currentFacilityId = computed(() => currentFacility.value?.facilityId);
+const currentProductStoreId = computed(() => currentProductStore.value?.productStoreId);
+const polling = useLiveOrdersPolling("open", currentFacilityId, currentProductStoreId);
+onIonViewWillEnter(polling.activate);
+onIonViewDidLeave(polling.deactivate);
+
 const { allOrders, filteredOrders, visibleOrders, facets, dimensions, shipmentMethodLabels, loadState } = useLiveOpenOrders({
-  facilityId: computed(() => currentFacility.value?.facilityId),
-  productStoreId: computed(() => currentProductStore.value?.productStoreId),
+  facilityId: currentFacilityId,
+  productStoreId: currentProductStoreId,
   query: searchQuery,
   selections,
   pickSize: computed(() => Number(openOrders.value.query.viewSize) || Number(import.meta.env.VITE_VIEW_SIZE))
 });
 
 // Orders cached by an earlier session stay stale until this session has synced.
-const isStale = () => !liveOrdersStatus.lastSyncAt || Date.now() - liveOrdersStatus.lastSyncAt > STALE_AFTER_MS;
+const isStale = () => {
+  const syncedAt = liveOrdersStatus.itemsSyncedAtByFacility[currentFacility.value?.facilityId] || 0;
+
+  return !syncedAt || Date.now() - syncedAt > STALE_AFTER_MS;
+};
 // A dimension with no values yet (for example tags before products load) stays hidden.
 const filterableDimensions = computed(() => dimensions.value.filter((dimension: any) => facets.value[dimension.id]?.length));
 

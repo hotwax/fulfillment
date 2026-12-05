@@ -1,10 +1,11 @@
-import type { DbRow } from "@common/db";
+import { type DbRow, serviceState } from "@common/db";
 import { DateTime } from "luxon";
 import { type Ref, computed, reactive, watch } from "vue";
 import { useCachedLiveEntity } from "@/composables/useCachedLiveEntity";
 import { useProductCacheBridge } from "@/composables/useProductCacheBridge";
-import { focusLiveOrders, liveOrdersStatus } from "@/db/appDbSync";
+import { liveOrdersStatus } from "@/db/appDbSync";
 import { SHIPMENT_STAGE, fulfillmentDb } from "@/db/fulfillmentDb";
+import { shipmentQueueKey } from "@/db/shipmentQueue";
 import { useOrderStore } from "@/store/order";
 import { useProductStore as useAppProductStore } from "@/store/productStore";
 import { picklistView, sortShipments, toShipmentView } from "@/utils/shipmentView";
@@ -37,11 +38,6 @@ export function useLiveShipments(options: LiveShipmentsOptions) {
   const shipmentMethodRows = useCachedLiveEntity<DbRow>(fulfillmentDb.tables.shipmentMethodTypes, undefined, () => "shipmentMethodTypes").records;
 
   useProductCacheBridge(productRows);
-
-  // The sync follows the facility on screen.
-  watch(options.facilityId, (facilityId) => {
-    if(facilityId) {void focusLiveOrders(facilityId, options.productStoreId.value);}
-  }, { immediate: true });
 
   const requiresLabel = computed(() => useAppProductStore().getProductStoreShipmentMethCount > 0);
 
@@ -83,9 +79,8 @@ export function useLiveShipments(options: LiveShipmentsOptions) {
   const loaded = computed(() => {
     if(!hydrated.value) {return false;}
     if(shipments.value.length) {return true;}
-    const facilityId = options.facilityId.value;
 
-    return !liveOrdersStatus.running || !!(facilityId && liveOrdersStatus.facilitySyncedAt[facilityId]);
+    return !liveOrdersStatus.running || !!liveOrdersStatus.shipmentQueuesSettled[shipmentQueueKey({ facilityId: options.facilityId.value, productStoreId: options.productStoreId.value, stage: options.stage })] || !!serviceState.errors.__start;
   });
 
   // Gift card items show whether they are activated, which is known only to the server.

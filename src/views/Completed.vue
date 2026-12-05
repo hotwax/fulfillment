@@ -202,7 +202,7 @@
 </template>
 
 <script setup lang="ts">
-import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonRadio, IonRadioGroup, IonRow, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewWillEnter, popoverController } from "@ionic/vue";
+import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonRadio, IonRadioGroup, IonRow, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewDidLeave, onIonViewWillEnter, popoverController } from "@ionic/vue";
 import { computed, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import router from "@/router";
@@ -225,6 +225,7 @@ import { DateTime } from "luxon";
 import HistoricalManifestModal from "@/components/HistoricalManifestModal.vue";
 import { useOrderStore } from "@/store/order";
 import { useCarrierStore } from "@/store/carrier";
+import { useLiveOrdersPolling } from "@/composables/useLiveOrdersPolling";
 import { useLiveShipments } from "@/composables/useLiveShipments";
 import { hideShipmentsLocally, refreshLiveOrders } from "@/db/appDbSync";
 import { SHIPMENTS_DOMAIN } from "@/db/domains";
@@ -254,6 +255,10 @@ const infiniteScrollRef = ref();
 // The packed shipments are read from the app database, which the sync keeps current, so the page never fetches its own list.
 const currentFacilityId = computed(() => useProductStore().getCurrentFacility?.facilityId as string | undefined);
 const currentProductStoreId = computed(() => useProductStore().getCurrentProductStore?.productStoreId as string | undefined);
+const polling = useLiveOrdersPolling("completed", currentFacilityId, currentProductStoreId);
+onIonViewWillEnter(polling.activate);
+onIonViewDidLeave(polling.deactivate);
+
 const live = useLiveShipments({ facilityId: currentFacilityId, productStoreId: currentProductStoreId, stage: SHIPMENT_STAGE.COMPLETED });
 const isLoaded = live.loaded;
 const pageSize = ref(Number(import.meta.env.VITE_VIEW_SIZE) || 10);
