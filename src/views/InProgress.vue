@@ -247,7 +247,7 @@
 </template>
 
 <script setup lang="ts">
-import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonItem, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonLabel, IonMenuButton, IonNote, IonPage, IonRow, IonRadio, IonRadioGroup, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, popoverController, modalController, onIonViewWillEnter } from "@ionic/vue";
+import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonItem, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonLabel, IonMenuButton, IonNote, IonPage, IonRow, IonRadio, IonRadioGroup, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, popoverController, modalController, onIonViewDidLeave, onIonViewWillEnter } from "@ionic/vue";
 import { computed, ref, watch } from "vue";
 import { addOutline, caretDownOutline, chevronUpOutline, checkmarkDoneOutline, closeCircleOutline, cubeOutline, ellipsisVerticalOutline, gift, giftOutline, listOutline, pencilOutline, optionsOutline, pricetagOutline, printOutline, trashBinOutline } from "ionicons/icons";
 import PackagingPopover from "@/views/PackagingPopover.vue";
@@ -271,8 +271,8 @@ import router from "@/router";
 import { useOrderStore } from "@/store/order";
 import { useCarrierStore } from "@/store/carrier";
 import { useLiveShipments } from "@/composables/useLiveShipments";
-import { hideShipmentsLocally, refreshLiveOrders } from "@/db/appDbSync";
-import { PICKLISTS_DOMAIN, SHIPMENTS_DOMAIN } from "@/db/domains";
+import { activateSyncDomains, createSyncDomainOwner, deactivateSyncDomains, hideShipmentsLocally, refreshLiveOrders } from "@/db/appDbSync";
+import { PICKLISTS_DOMAIN, SHIPMENTS_DOMAIN, livePageDomains } from "@/db/domains";
 import { SHIPMENT_STAGE } from "@/db/fulfillmentDb";
 import { filterShipments } from "@/utils/shipmentView";
 import { useProductStore as useProduct } from "@/store/product";
@@ -306,7 +306,17 @@ const infiniteScrollRef = ref();
 // The shipments are read from the app database, which the sync keeps current, so the page never fetches its own list.
 const currentFacilityId = computed(() => useProductStore().getCurrentFacility?.facilityId as string | undefined);
 const currentProductStoreId = computed(() => useProductStore().getCurrentProductStore?.productStoreId as string | undefined);
-const live = useLiveShipments({ facilityId: currentFacilityId, productStoreId: currentProductStoreId, stage: SHIPMENT_STAGE.IN_PROGRESS });
+
+// The worker polls this page's domains only while it is on screen.
+const SYNC_OWNER = createSyncDomainOwner("inProgress");
+const isViewActive = ref(false);
+const activeSyncDomains = () => livePageDomains("inProgress", { facilityId: currentFacilityId.value, productStoreId: currentProductStoreId.value });
+// A facility or product store switch re-scopes the polling, but only while this page holds the worker.
+watch(() => JSON.stringify(activeSyncDomains()), () => {
+  if(isViewActive.value) {void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);}
+});
+
+const live = useLiveShipments({ facilityId: currentFacilityId, stage: SHIPMENT_STAGE.IN_PROGRESS });
 const picklists = live.picklists;
 const isLoaded = live.loaded;
 const pageSize = ref(Number(import.meta.env.VITE_VIEW_SIZE) || 10);
@@ -1165,11 +1175,19 @@ const openGiftCardActivationModal = async (item: any) => {
 };
 
 onIonViewWillEnter(() => {
+  isViewActive.value = true;
+  void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);
   isScrollingEnabled.value = false;
   viewIndex.value = 0;
   // Not awaited: the shipments are on screen already, and the reasons are only needed when one is picked.
   void useUtilStore().fetchRejectReasonOptions();
   emitter.on("updateOrderQuery", updateOrderQuery);
+});
+
+
+onIonViewDidLeave(() => {
+  isViewActive.value = false;
+  void deactivateSyncDomains(SYNC_OWNER);
 });
 
 onBeforeRouteLeave(() => {

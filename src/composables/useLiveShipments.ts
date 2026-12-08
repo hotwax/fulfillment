@@ -3,7 +3,7 @@ import { DateTime } from "luxon";
 import { type Ref, computed, reactive, watch } from "vue";
 import { useCachedLiveEntity } from "@/composables/useCachedLiveEntity";
 import { useProductCacheBridge } from "@/composables/useProductCacheBridge";
-import { focusLiveOrders, liveOrdersStatus } from "@/db/appDbSync";
+import { liveOrdersStatus } from "@/db/appDbSync";
 import { SHIPMENT_STAGE, fulfillmentDb } from "@/db/fulfillmentDb";
 import { useOrderStore } from "@/store/order";
 import { useProductStore as useAppProductStore } from "@/store/productStore";
@@ -11,7 +11,6 @@ import { picklistView, sortShipments, toShipmentView } from "@/utils/shipmentVie
 
 interface LiveShipmentsOptions {
   facilityId: Ref<string | undefined>;
-  productStoreId: Ref<string | undefined>;
   stage: typeof SHIPMENT_STAGE[keyof typeof SHIPMENT_STAGE];
 }
 
@@ -37,11 +36,6 @@ export function useLiveShipments(options: LiveShipmentsOptions) {
   const shipmentMethodRows = useCachedLiveEntity<DbRow>(fulfillmentDb.tables.shipmentMethodTypes, undefined, () => "shipmentMethodTypes").records;
 
   useProductCacheBridge(productRows);
-
-  // The sync follows the facility on screen.
-  watch(options.facilityId, (facilityId) => {
-    if(facilityId) {void focusLiveOrders(facilityId, options.productStoreId.value);}
-  }, { immediate: true });
 
   const requiresLabel = computed(() => useAppProductStore().getProductStoreShipmentMethCount > 0);
 

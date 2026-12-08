@@ -263,8 +263,8 @@ export const useUserStore = defineStore("user", {
           }
         }
 
-        // Not awaited, and started once the facility is known: the first sync fills its orders while the rest of the login runs.
-        void startLiveOrdersSync(productStore.getFacilities, productStore.getCurrentFacility?.facilityId, productStore.getCurrentProductStore?.productStoreId)
+        // Not awaited: the worker starts while the rest of the login runs, and the page shown next activates what it needs.
+        void startLiveOrdersSync()
 
         // The auto shipping label config and notification preferences only need the facility and user, not the product stores
         await Promise.all([

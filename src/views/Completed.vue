@@ -202,7 +202,7 @@
 </template>
 
 <script setup lang="ts">
-import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonRadio, IonRadioGroup, IonRow, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewWillEnter, popoverController } from "@ionic/vue";
+import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonFooter, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonRadio, IonRadioGroup, IonRow, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewDidLeave, onIonViewWillEnter, popoverController } from "@ionic/vue";
 import { computed, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import router from "@/router";
@@ -226,8 +226,8 @@ import HistoricalManifestModal from "@/components/HistoricalManifestModal.vue";
 import { useOrderStore } from "@/store/order";
 import { useCarrierStore } from "@/store/carrier";
 import { useLiveShipments } from "@/composables/useLiveShipments";
-import { hideShipmentsLocally, refreshLiveOrders } from "@/db/appDbSync";
-import { SHIPMENTS_DOMAIN } from "@/db/domains";
+import { activateSyncDomains, createSyncDomainOwner, deactivateSyncDomains, hideShipmentsLocally, refreshLiveOrders } from "@/db/appDbSync";
+import { SHIPMENTS_DOMAIN, livePageDomains } from "@/db/domains";
 import { SHIPMENT_STAGE } from "@/db/fulfillmentDb";
 import { filterShipments } from "@/utils/shipmentView";
 import { useProductStore as useProduct } from "@/store/product";
@@ -254,7 +254,17 @@ const infiniteScrollRef = ref();
 // The packed shipments are read from the app database, which the sync keeps current, so the page never fetches its own list.
 const currentFacilityId = computed(() => useProductStore().getCurrentFacility?.facilityId as string | undefined);
 const currentProductStoreId = computed(() => useProductStore().getCurrentProductStore?.productStoreId as string | undefined);
-const live = useLiveShipments({ facilityId: currentFacilityId, productStoreId: currentProductStoreId, stage: SHIPMENT_STAGE.COMPLETED });
+
+// The worker polls this page's domains only while it is on screen.
+const SYNC_OWNER = createSyncDomainOwner("completed");
+const isViewActive = ref(false);
+const activeSyncDomains = () => livePageDomains("completed", { facilityId: currentFacilityId.value, productStoreId: currentProductStoreId.value });
+// A facility or product store switch re-scopes the polling, but only while this page holds the worker.
+watch(() => JSON.stringify(activeSyncDomains()), () => {
+  if(isViewActive.value) {void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);}
+});
+
+const live = useLiveShipments({ facilityId: currentFacilityId, stage: SHIPMENT_STAGE.COMPLETED });
 const isLoaded = live.loaded;
 const pageSize = ref(Number(import.meta.env.VITE_VIEW_SIZE) || 10);
 const viewIndex = ref(0);
@@ -713,9 +723,16 @@ const generateCarrierManifest = async () => {
 };
 
 onIonViewWillEnter(() => {
+  isViewActive.value = true;
+  void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);
   isScrollingEnabled.value = false;
   viewIndex.value = 0;
   emitter.on("updateOrderQuery", updateOrderQuery);
+});
+
+onIonViewDidLeave(() => {
+  isViewActive.value = false;
+  void deactivateSyncDomains(SYNC_OWNER);
 });
 
 onBeforeRouteLeave(() => {

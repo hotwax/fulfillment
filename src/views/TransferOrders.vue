@@ -102,7 +102,7 @@
 
 <script setup lang="ts">
 import { translate } from "@common";
-import { IonBadge, IonButton, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonList, IonMenuButton, IonPage, IonSearchbar, IonSegment, IonSegmentButton, IonSkeletonText, IonTitle, IonToolbar, modalController, onIonViewWillEnter } from "@ionic/vue";
+import { IonBadge, IonButton, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonInfiniteScroll, IonInfiniteScrollContent, IonItem, IonLabel, IonList, IonMenuButton, IonPage, IonSearchbar, IonSegment, IonSegmentButton, IonSkeletonText, IonTitle, IonToolbar, modalController, onIonViewDidLeave, onIonViewWillEnter } from "@ionic/vue";
 import { computed, ref, watch } from "vue";
 import { addOutline, informationCircleOutline } from "ionicons/icons";
 
@@ -112,6 +112,8 @@ import Actions from "@/authorization/actions";
 import { DateTime } from "luxon";
 import CreateTransferOrderModal from "@/components/CreateTransferOrderModal.vue";
 import { useLiveTransferOrders } from "@/composables/useLiveTransferOrders";
+import { activateSyncDomains, createSyncDomainOwner, deactivateSyncDomains } from "@/db/appDbSync";
+import { livePageDomains } from "@/db/domains";
 import { useTransferOrderStore } from "@/store/transferorder";
 import { TRANSFER_ORDER_PAGE_SIZE } from "@/utils/transferOrderView";
 import router from "@/router";
@@ -130,7 +132,17 @@ const currentFacilityId = computed(() => currentFacility.value?.facilityId as st
 // Shipping a packed shipment opens the ship page, which has no permission check of its own, so the entry needs the same permission as creating a shipment from the transfer order detail
 const canShipPackedShipments = computed(() => useUserStore().hasPermission(Actions.APP_TRANSFER_ORDER_UPDATE));
 const currentProductStoreId = computed(() => useAppProductStore().getCurrentProductStore?.productStoreId as string | undefined);
-const live = useLiveTransferOrders({ facilityId: currentFacilityId, productStoreId: currentProductStoreId, stage: selectedSegment, query: queryString });
+
+// The worker polls this page's domains only while it is on screen.
+const SYNC_OWNER = createSyncDomainOwner("transferOrders");
+const isViewActive = ref(false);
+const activeSyncDomains = () => livePageDomains("transferOrders", { facilityId: currentFacilityId.value, productStoreId: currentProductStoreId.value });
+// A facility or product store switch re-scopes the polling, but only while this page holds the worker.
+watch(() => JSON.stringify(activeSyncDomains()), () => {
+  if(isViewActive.value) {void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);}
+});
+
+const live = useLiveTransferOrders({ facilityId: currentFacilityId, stage: selectedSegment, query: queryString });
 const isLoaded = live.loaded;
 const visibleOrders = computed(() => live.orders.value.slice(0, (viewIndex.value + 1) * TRANSFER_ORDER_PAGE_SIZE));
 // Shaped as the page has always read it.
@@ -227,6 +239,8 @@ const getTime = (time: any) => {
 };
 
 onIonViewWillEnter(() => {
+  isViewActive.value = true;
+  void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);
   isScrollingEnabled.value = false;
   viewIndex.value = 0;
   // Returning from the ship flow of a packed shipment brings the user back to the Packed segment
@@ -239,6 +253,11 @@ onIonViewWillEnter(() => {
   if(selectedSegment.value === previousSegment) {
     fetchPackedShipments();
   }
+});
+
+onIonViewDidLeave(() => {
+  isViewActive.value = false;
+  void deactivateSyncDomains(SYNC_OWNER);
 });
 </script>
 

@@ -47,11 +47,11 @@
 
 <script setup lang="ts">
 import { IonApp, IonContent, IonHeader, IonIcon, IonItem, IonItemDivider, IonLabel, IonList, IonMenu, IonMenuToggle, IonProgressBar, IonRouterOutlet, IonSplitPane, IonTitle, IonToolbar } from "@ionic/vue";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { translate, emitter, logger, useNotificationStore, useAuth, i18n, useSessionChangeAlert, useAppUpdate } from "@common";
 import { Settings } from "luxon";
 import { init } from "@module-federation/runtime";
-import { focusLiveOrders, startLiveOrdersSync, syncMasterFacilities } from "@/db/appDbSync";
+import { startLiveOrdersSync } from "@/db/appDbSync";
 import { useUserStore } from "@/store/user";
 import { useProductStore } from "@/store/productStore";
 import router from './router';
@@ -137,9 +137,9 @@ onMounted(async () => {
 
   const currentProductStore: any = useProductStore().getCurrentProductStore;
 
-    // A restored session skips postLogin, so the live order sync starts here too, also for a facility with no product store.
+    // A restored session skips postLogin, so the sync worker starts here too. The order pages activate what they show.
     if (useAuth().isAuthenticated.value) {
-      void startLiveOrdersSync(useProductStore().getFacilities, useProductStore().getCurrentFacility?.facilityId, currentProductStore?.productStoreId);
+      void startLiveOrdersSync();
     }
 
     if (useAuth().isAuthenticated.value && currentProductStore?.productStoreId) {
@@ -149,21 +149,6 @@ onMounted(async () => {
         await firebaseUtil.initialiseFirebaseMessaging();
       }
     }
-});
-
-// Before facilities load, the store holds `{}` rather than a list.
-const facilityIdsKey = () => {
-  const facilities = useProductStore().getFacilities;
-
-  return Array.isArray(facilities) ? facilities.map((facility: any) => facility.facilityId).join(",") : "";
-};
-watch(facilityIdsKey, () => {
-  void syncMasterFacilities(useProductStore().getFacilities);
-});
-// The sync follows the facility being worked in, so a switch made elsewhere has its orders in by the time Open shows them.
-// The product store follows too: a switch sets it only once the new facility's stores load.
-watch(() => [useProductStore().getCurrentFacility?.facilityId, useProductStore().getCurrentProductStore?.productStoreId], ([facilityId, productStoreId]) => {
-  if(facilityId) {void focusLiveOrders(facilityId, productStoreId);}
 });
 
 onUnmounted(() => {
