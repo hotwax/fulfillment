@@ -1,9 +1,11 @@
+import { serviceState } from "@common";
 import type { DbRow } from "@common/db";
 import { DateTime } from "luxon";
 import { type Ref, computed, reactive, watch } from "vue";
 import { useCachedLiveEntity } from "@/composables/useCachedLiveEntity";
 import { useProductCacheBridge } from "@/composables/useProductCacheBridge";
 import { liveOrdersStatus } from "@/db/appDbSync";
+import { SHIPMENTS_DOMAIN } from "@/db/domains";
 import { SHIPMENT_STAGE, fulfillmentDb } from "@/db/fulfillmentDb";
 import { useOrderStore } from "@/store/order";
 import { useProductStore as useAppProductStore } from "@/store/productStore";
@@ -73,13 +75,13 @@ export function useLiveShipments(options: LiveShipmentsOptions) {
   // A failed read counts as loaded, so the page doesn't wait on it for ever.
   const hydrated = computed(() => !!options.facilityId.value && (shipmentLive.hydrated.value || !!shipmentLive.error.value));
 
-  // Nothing to wait for once rows are in, or the first sync has run.
+  // Nothing to wait for once rows are in, or this visit's first shipments pass has landed or failed. An earlier visit's
+  // pass doesn't count: the page polls its shipments only while it is on screen.
   const loaded = computed(() => {
     if(!hydrated.value) {return false;}
     if(shipments.value.length) {return true;}
-    const facilityId = options.facilityId.value;
 
-    return !liveOrdersStatus.running || !!(facilityId && liveOrdersStatus.facilitySyncedAt[facilityId]);
+    return !liveOrdersStatus.running || !!serviceState.syncedAt[SHIPMENTS_DOMAIN] || !!serviceState.errors[SHIPMENTS_DOMAIN] || !!serviceState.errors.__start;
   });
 
   // Gift card items show whether they are activated, which is known only to the server.

@@ -30,7 +30,10 @@ const appDbSync = setupAppDbSync({
   db: fulfillmentDb,
   getWorkerUrl: () => new URL(fulfillmentSyncWorkerUrl, import.meta.url),
   onStatus: (status) => {
-    if(status.type !== "sync-end") {return;}
+    // Open was left: the next visit waits for its own first pass again.
+    if(status.type === "activations-reset" && status.domains?.includes(OPEN_ORDERS_DOMAIN)) {liveOrdersStatus.firstSyncAt = 0;}
+    // A pass for a page that has since left, or a refresh of a domain no page holds, says nothing about the page on screen.
+    if(status.type !== "sync-end" || status.current === false) {return;}
     // The worker's clock, as the facility announcements use.
     if(status.domain === OPEN_ORDERS_DOMAIN) {
       openOrdersSyncedAt = Number(status.at) || Date.now();
@@ -105,6 +108,9 @@ export async function stopLiveOrdersSync(): Promise<void> {
   liveOrdersStatus.hiddenShipmentIds.clear();
   openOrdersSyncedAt = 0;
   starting = null;
+  // Logout leaves no page to activate the next login's polling: a page whose leave hook never ran (a tab in the
+  // background, say) would otherwise have its last activation replayed for the next user when the worker starts.
+  await appDbSync.deactivateSyncDomains().catch((error) => logger.error("Failed to clear the page sync domains", error));
   // Terminates the worker and clears the tables of the instance the sync started for.
   await appDbSync.stopAppDbSync();
   activeOms = "";
