@@ -28,7 +28,8 @@ export interface LivePageScope {
 }
 
 const live = (name: string, args?: Record<string, unknown>): ActiveDomain => ({ name, intervalMs: LIVE_ORDERS_INTERVAL_MS, ...(args ? { args } : {}) });
-// The Assign Pickers modal opens from the order lists, so they all keep the pickers.
+// The Assign Pickers modal opens from the order lists, so they all keep the pickers. Same key everywhere, so moving
+// between those pages and an open order's detail keeps its clock rather than reading the staff again.
 const pickers: ActiveDomain = { name: PICKERS_DOMAIN, intervalMs: PICKERS_INTERVAL_MS };
 
 // The domains each page polls while it is on screen, in tick order: items follow orders, products follow items and shipments.
@@ -46,6 +47,12 @@ const PAGE_DOMAINS: Record<LivePage, (facilityId: string, facilityIds: string[],
   completed: (facilityId, _facilityIds, productStoreId) => [live(SHIPMENTS_DOMAIN, { facilityId, productStoreId }), live(PRODUCTS_DOMAIN, { facilityId }), pickers],
   transferOrders: (facilityId) => [live(TRANSFER_ORDERS_DOMAIN, { facilityId })]
 };
+
+// An open order's detail page opens the Assign Pickers modal too, and can be the first page of a session (a link
+// opened directly), so it fills the pickers itself.
+export function orderDetailDomains(category?: string): ActiveDomain[] {
+  return category === "open" ? [pickers] : [];
+}
 
 // Nothing until the facility is known: an unscoped pass would cache rows that belong to no page.
 export function livePageDomains(page: LivePage, { facilityId, facilityIds = [], productStoreId }: LivePageScope): ActiveDomain[] {

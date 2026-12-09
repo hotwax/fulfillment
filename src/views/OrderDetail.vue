@@ -401,11 +401,13 @@
 </template>
 
 <script setup lang="ts">
-import { IonBackButton, IonBadge, IonButton, IonCard, IonCardHeader, IonCardSubtitle, IonCardTitle, IonCheckbox, IonChip, IonContent, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonNote, IonPage, IonRow, IonSelect, IonSelectOption, IonSkeletonText, IonSpinner, IonTitle, IonToolbar, IonThumbnail, alertController, popoverController, modalController, onIonViewDidEnter, onIonViewWillEnter } from "@ionic/vue";
+import { IonBackButton, IonBadge, IonButton, IonCard, IonCardHeader, IonCardSubtitle, IonCardTitle, IonCheckbox, IonChip, IonContent, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonNote, IonPage, IonRow, IonSelect, IonSelectOption, IonSkeletonText, IonSpinner, IonTitle, IonToolbar, IonThumbnail, alertController, popoverController, modalController, onIonViewDidEnter, onIonViewDidLeave, onIonViewWillEnter } from "@ionic/vue";
 import { computed, defineProps, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { addOutline, archiveOutline, bagCheckOutline, cashOutline, caretDownOutline, checkmarkCircleOutline, chevronUpOutline, closeCircleOutline, cubeOutline, documentTextOutline, ellipsisVerticalOutline, fileTrayOutline, gift, giftOutline, informationCircleOutline, listOutline, locateOutline, personAddOutline, pricetagOutline, ribbonOutline, trashBinOutline } from "ionicons/icons";
 import { cookieHelper, commonUtil, DxpShopifyImg, emitter, logger, moduleFederationUtil, translate, useLiveEntity } from "@common";
+import { activateSyncDomains, createSyncDomainOwner, deactivateSyncDomains } from "@/db/appDbSync";
+import { orderDetailDomains } from "@/db/domains";
 import { fulfillmentDb } from "@/db/fulfillmentDb";
 import { toShipmentView } from "@/utils/shipmentView";
 import { useOnePackageReroute } from "@/composables/useOnePackageReroute";
@@ -1499,6 +1501,23 @@ const seedCurrentOrder = () => {
   useOrderStore().setCurrent(shipment ? toShipmentView(shipment, { requiresLabel: useProductStore().getProductStoreShipmentMethCount > 0 }) : {});
 };
 onIonViewWillEnter(seedCurrentOrder);
+
+// The Assign Pickers modal reads the staff from the app database, so an open order's page keeps them synced, even
+// when it is the first page opened.
+const SYNC_OWNER = createSyncDomainOwner("orderDetail");
+const isViewActive = ref(false);
+onIonViewWillEnter(() => {
+  isViewActive.value = true;
+  void activateSyncDomains(orderDetailDomains(props.category), SYNC_OWNER);
+});
+onIonViewDidLeave(() => {
+  isViewActive.value = false;
+  void deactivateSyncDomains(SYNC_OWNER);
+});
+// Packing or unpacking moves the page between categories without leaving it.
+watch(() => props.category, () => {
+  if(isViewActive.value) {void activateSyncDomains(orderDetailDomains(props.category), SYNC_OWNER);}
+});
 // The row can arrive after the page opens.
 watch(() => shipmentRow.first.value, (row) => {
   if(row?.shipment && !Object.keys(order.value ?? {}).length) {seedCurrentOrder();}

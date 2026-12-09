@@ -2,7 +2,7 @@ import { defineEntity } from "@common/db/model/defineEntity";
 import { canonicalKey, entityKeyOf, projectRows } from "@common/db/storage/projection";
 import { activationKey } from "@common/db/sync/syncRegistry";
 import { describe, expect, it } from "vitest";
-import { OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PICKERS_DOMAIN, PICKLISTS_DOMAIN, PRODUCTS_DOMAIN, SHIPMENTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, livePageDomains } from "@/db/domains";
+import { OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PICKERS_DOMAIN, PICKLISTS_DOMAIN, PRODUCTS_DOMAIN, SHIPMENTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, livePageDomains, orderDetailDomains } from "@/db/domains";
 import type { LivePage } from "@/db/domains";
 import { pickerQuery } from "@/db/domains/pickersDomain";
 import { mergeProductDocs } from "@/db/domains/productsDomain";
@@ -161,6 +161,22 @@ describe("livePageDomains", () => {
     for(const page of ["open", "inProgress", "completed", "transferOrders"] as LivePage[]) {
       expect(livePageDomains(page, { facilityIds: ["QUEENS"] })).toEqual([]);
     }
+  });
+});
+
+describe("orderDetailDomains", () => {
+  it("keeps the pickers on an open order's page, with the order lists' key, so arriving from a list reads nothing again", () => {
+    const [detail] = orderDetailDomains("open");
+    const listPickers = livePageDomains("open", { facilityId: "BROOKLYN" }).find((domain) => domain.name === PICKERS_DOMAIN)!;
+
+    expect(detail.name).toBe(PICKERS_DOMAIN);
+    expect(activationKey(detail)).toBe(activationKey(listPickers));
+  });
+
+  it("polls nothing on a shipment's page, which can't assign pickers", () => {
+    expect(orderDetailDomains("in-progress")).toEqual([]);
+    expect(orderDetailDomains("completed")).toEqual([]);
+    expect(orderDetailDomains(undefined)).toEqual([]);
   });
 });
 
