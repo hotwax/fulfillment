@@ -2,7 +2,8 @@ import { defineEntity } from "@common/db/model/defineEntity";
 import { canonicalKey, entityKeyOf, projectRows } from "@common/db/storage/projection";
 import { activationKey } from "@common/db/sync/syncRegistry";
 import { describe, expect, it } from "vitest";
-import { OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PICKERS_DOMAIN, PICKLISTS_DOMAIN, PRODUCTS_DOMAIN, SHIPMENTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, liveOrderDomains } from "@/db/domains";
+import { OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PICKERS_DOMAIN, PICKLISTS_DOMAIN, PRODUCTS_DOMAIN, SHIPMENTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, livePageDomains, orderDetailDomains } from "@/db/domains";
+import type { LivePage } from "@/db/domains";
 import { pickerQuery } from "@/db/domains/pickersDomain";
 import { mergeProductDocs } from "@/db/domains/productsDomain";
 import { changedRows, chunk, hydrationOrder, runWithConcurrency } from "@/db/domains/rowSync";
@@ -117,15 +118,13 @@ describe("order item keys", () => {
   });
 });
 
-describe("liveOrderDomains", () => {
-  it("runs the facility on screen's own items and products before the rest of the queue's", () => {
-    const domains = liveOrderDomains("BROOKLYN", ["BROOKLYN", "QUEENS"], "STORE");
+describe("livePageDomains", () => {
+  const scope = { facilityId: "BROOKLYN", facilityIds: ["BROOKLYN", "QUEENS"], productStoreId: "STORE" };
+  const shape = (page: LivePage) => livePageDomains(page, scope).map((domain) => [domain.name, domain.args]);
 
-    expect(domains.map((domain) => [domain.name, domain.args])).toEqual([
+  it("gives Open the open orders, then the facility on screen's own items and products before the rest of the queue's", () => {
+    expect(shape("open")).toEqual([
       [OPEN_ORDERS_DOMAIN, { facilityIds: ["BROOKLYN", "QUEENS"] }],
-      [SHIPMENTS_DOMAIN, { facilityId: "BROOKLYN", productStoreId: "STORE" }],
-      [PICKLISTS_DOMAIN, { facilityId: "BROOKLYN", productStoreId: "STORE" }],
-      [TRANSFER_ORDERS_DOMAIN, { facilityId: "BROOKLYN" }],
       [ORDER_ITEMS_DOMAIN, { facilityId: "BROOKLYN", only: true }],
       [PRODUCTS_DOMAIN, { facilityId: "BROOKLYN" }],
       [ORDER_ITEMS_DOMAIN, { facilityId: "BROOKLYN" }],
@@ -133,16 +132,51 @@ describe("liveOrderDomains", () => {
       [PICKERS_DOMAIN, undefined]
     ]);
     // Each activation keeps its own clock, so the facility's passes don't stop the queue's from running.
+    const domains = livePageDomains("open", scope);
     expect(new Set(domains.map(activationKey)).size).toBe(domains.length);
   });
 
-  it("hands the open orders pass the user's facilities, and none until they are known", () => {
-    expect(liveOrderDomains(undefined, ["QUEENS"])[0].args).toEqual({ facilityIds: ["QUEENS"] });
-    expect(liveOrderDomains()[0].args).toEqual({ facilityIds: [] });
+  it("gives each of the other pages only what it shows", () => {
+    expect(shape("inProgress")).toEqual([
+      [SHIPMENTS_DOMAIN, { facilityId: "BROOKLYN", productStoreId: "STORE" }],
+      [PICKLISTS_DOMAIN, { facilityId: "BROOKLYN", productStoreId: "STORE" }],
+      [PRODUCTS_DOMAIN, { facilityId: "BROOKLYN" }],
+      [PICKERS_DOMAIN, undefined]
+    ]);
+    expect(shape("completed")).toEqual([
+      [SHIPMENTS_DOMAIN, { facilityId: "BROOKLYN", productStoreId: "STORE" }],
+      [PRODUCTS_DOMAIN, { facilityId: "BROOKLYN" }],
+      [PICKERS_DOMAIN, undefined]
+    ]);
+    expect(shape("transferOrders")).toEqual([[TRANSFER_ORDERS_DOMAIN, { facilityId: "BROOKLYN" }]]);
   });
 
-  it("has one pass each without a facility", () => {
-    expect(liveOrderDomains().map((domain) => domain.name)).toEqual([OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PRODUCTS_DOMAIN, PICKERS_DOMAIN]);
+  it("keeps the activations a page switch shares, so they don't re-run", () => {
+    const keys = (page: LivePage) => new Set(livePageDomains(page, scope).map(activationKey));
+    const completed = keys("completed");
+    expect([...keys("inProgress")].filter((key) => completed.has(key)).length).toBe(3);
+  });
+
+  it("polls nothing until the facility is known", () => {
+    for(const page of ["open", "inProgress", "completed", "transferOrders"] as LivePage[]) {
+      expect(livePageDomains(page, { facilityIds: ["QUEENS"] })).toEqual([]);
+    }
+  });
+});
+
+describe("orderDetailDomains", () => {
+  it("keeps the pickers on an open order's page, with the order lists' key, so arriving from a list reads nothing again", () => {
+    const [detail] = orderDetailDomains("open");
+    const listPickers = livePageDomains("open", { facilityId: "BROOKLYN" }).find((domain) => domain.name === PICKERS_DOMAIN)!;
+
+    expect(detail.name).toBe(PICKERS_DOMAIN);
+    expect(activationKey(detail)).toBe(activationKey(listPickers));
+  });
+
+  it("polls nothing on a shipment's page, which can't assign pickers", () => {
+    expect(orderDetailDomains("in-progress")).toEqual([]);
+    expect(orderDetailDomains("completed")).toEqual([]);
+    expect(orderDetailDomains(undefined)).toEqual([]);
   });
 });
 

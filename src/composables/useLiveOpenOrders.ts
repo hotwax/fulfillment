@@ -1,9 +1,11 @@
+import { serviceState } from "@common";
 import type { DbRow } from "@common/db";
-import { type Ref, computed, markRaw, watch } from "vue";
+import { type Ref, computed, markRaw } from "vue";
 import { useCachedLiveEntity } from "@/composables/useCachedLiveEntity";
 import { useProductCacheBridge } from "@/composables/useProductCacheBridge";
-import { focusLiveOrders, liveOrdersStatus } from "@/db/appDbSync";
+import { liveOrdersStatus } from "@/db/appDbSync";
 import { deviceSettings } from "@/db/deviceSettings";
+import { OPEN_ORDERS_DOMAIN } from "@/db/domains";
 import { ORDER_STAGE, fulfillmentDb, orderKeyOf } from "@/db/fulfillmentDb";
 import { liveOrdersLoad } from "@/utils/liveOrdersLoad";
 import { type FilterSelections, OPEN_ORDER_FILTER_DIMENSIONS, filterOpenOrders, openOrderFacets } from "@/utils/openOrderFilters";
@@ -48,11 +50,6 @@ export function useLiveOpenOrders(options: LiveOpenOrdersOptions) {
   const shipmentMethodRows = useCachedLiveEntity<DbRow>(fulfillmentDb.tables.shipmentMethodTypes, undefined, () => "shipmentMethodTypes").records;
   // A failed read counts as loaded, so the page doesn't wait on it for ever.
   const hydrated = computed(() => !!options.facilityId.value && (orders.hydrated.value || !!orders.error.value));
-
-  // The facility on screen gets its items and products first.
-  watch(options.facilityId, (facilityId) => {
-    if(facilityId) {void focusLiveOrders(facilityId, options.productStoreId.value);}
-  }, { immediate: true });
 
   const productsById = computed(() => new Map(productRows.value.map((row) => [String(row.productId), row as any])));
   const productVersions = computed(() => new Map(productRows.value.map((row) => [String(row.productId), Number(row.syncedAt) || 0])));
@@ -131,7 +128,8 @@ export function useLiveOpenOrders(options: LiveOpenOrdersOptions) {
     const productIds = new Set(allOrders.value.flatMap((order) => order.items.map((item: any) => String(item.productId))));
 
     return liveOrdersLoad({
-      synced: !!firstSyncAt || !liveOrdersStatus.running,
+      // This visit's first open orders pass, or its failure: rows cached by an earlier visit may be gone from the queue.
+      synced: !!firstSyncAt || !liveOrdersStatus.running || !!serviceState.errors[OPEN_ORDERS_DOMAIN] || !!serviceState.errors.__start,
       facilityPassed: !!facilityId && !!firstSyncAt && (liveOrdersStatus.facilitySyncedAt[facilityId] ?? 0) >= firstSyncAt,
       orders: orderRows.value.filter((row) => !productStoreId || !row.productStoreId || row.productStoreId === productStoreId).length,
       ordersWithItems: allOrders.value.length,

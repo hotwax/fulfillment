@@ -48,10 +48,10 @@
 import { IonButtons, IonButton, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonListHeader, IonRow, IonSearchbar, IonSpinner, IonTitle, IonToolbar, modalController } from "@ionic/vue";
 import { computed, defineProps, ref } from "vue";
 import { closeOutline, closeCircle, saveOutline } from "ionicons/icons";
-import { commonUtil, emitter, logger, translate, useLiveEntity } from "@common";
-import { OPEN_ORDERS_DOMAIN } from "@/db/domains";
+import { commonUtil, emitter, logger, serviceState, translate, useLiveEntity } from "@common";
+import { OPEN_ORDERS_DOMAIN, PICKERS_DOMAIN } from "@/db/domains";
 import { fulfillmentDb } from "@/db/fulfillmentDb";
-import { refreshLiveOrders, removeOpenOrdersLocally } from "@/db/appDbSync";
+import { liveOrdersStatus, refreshLiveOrders, removeOpenOrdersLocally } from "@/db/appDbSync";
 import { useUserStore as useDxpUserStore } from "@/store/user";
 import { useProductStore as useAppProductStore } from "@/store/productStore";
 import { useUtilStore } from "@/store/util";
@@ -69,7 +69,13 @@ const queryString = ref("");
 
 // The staff come from the app database, which the sync keeps current, so the list is here as the modal opens.
 const pickerRows = useLiveEntity<any>(fulfillmentDb.tables.pickers);
-const isLoading = computed(() => !pickerRows.hydrated.value);
+// Until the first pickers pass lands or fails, an empty table means "not fetched yet", not "no pickers".
+const isLoading = computed(() => {
+  if(!pickerRows.hydrated.value) {return true;}
+  if(pickerRows.records.value.length || !liveOrdersStatus.running) {return false;}
+
+  return !serviceState.syncedAt[PICKERS_DOMAIN] && !serviceState.errors[PICKERS_DOMAIN] && !serviceState.errors.__start;
+});
 const pickerName = (picker: any) => picker.groupName ? picker.groupName : (picker.firstName || picker.lastName) ? (picker.firstName ? picker.firstName : "") + (picker.lastName ? " " + picker.lastName : "") : picker.partyId;
 const pickers = computed(() => {
   const keywords = queryString.value.trim().toLowerCase().split(/\s+/).filter(Boolean);

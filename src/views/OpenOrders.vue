@@ -140,12 +140,13 @@
 </template>
 
 <script setup lang="ts">
-import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonProgressBar, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewWillEnter, popoverController } from "@ionic/vue";
-import { computed, nextTick, ref } from "vue";
+import { IonBadge, IonButton, IonButtons, IonCard, IonCheckbox, IonChip, IonContent, IonFab, IonFabButton, IonHeader, IonIcon, IonItem, IonLabel, IonMenuButton, IonNote, IonPage, IonProgressBar, IonSearchbar, IonSkeletonText, IonSpinner, IonThumbnail, IonTitle, IonToolbar, alertController, modalController, onIonViewDidLeave, onIonViewWillEnter, popoverController } from "@ionic/vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { caretDownOutline, chevronUpOutline, cubeOutline, listOutline, notificationsOutline, optionsOutline, pricetagOutline, printOutline } from "ionicons/icons";
 import { useLiveOpenOrders } from "@/composables/useLiveOpenOrders";
-import { liveOrdersStatus, refreshLiveOrders } from "@/db/appDbSync";
+import { activateSyncDomains, createSyncDomainOwner, deactivateSyncDomains, liveOrdersStatus, refreshLiveOrders } from "@/db/appDbSync";
+import { OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PRODUCTS_DOMAIN, livePageDomains } from "@/db/domains";
 import type { FilterSelections } from "@/utils/openOrderFilters";
 import AssignPickerModal from "@/views/AssignPickerModal.vue";
 import { commonUtil, DxpShopifyImg, emitter, logger, translate, useNotificationStore } from "@common";
@@ -187,6 +188,21 @@ const isFetchingStock = (productId: string, facilityId = "") => useStockStore().
 const currentFacility = computed(() => useAppProductStore().getCurrentFacility);
 const currentProductStore = computed(() => useAppProductStore().getCurrentProductStore);
 const productIdentificationPref = computed(() => useAppProductStore().getProductIdentificationPref);
+
+// The worker polls this page's domains only while it is on screen.
+const SYNC_OWNER = createSyncDomainOwner("openOrders");
+const isViewActive = ref(false);
+// The open orders pass covers every facility of the user. Before they load, the store holds `{}`.
+const userFacilityIds = computed(() => {
+  const facilities = useAppProductStore().getFacilities;
+
+  return (Array.isArray(facilities) ? facilities : []).map((facility: any) => String(facility?.facilityId ?? "")).filter(Boolean).sort();
+});
+const activeSyncDomains = () => livePageDomains("open", { facilityId: currentFacility.value?.facilityId, productStoreId: currentProductStore.value?.productStoreId, facilityIds: userFacilityIds.value });
+// A facility or product store switch re-scopes the polling, but only while this page holds the worker.
+watch(() => JSON.stringify(activeSyncDomains()), () => {
+  if(isViewActive.value) {void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);}
+});
 
 // Until the facility's fill is done, an empty local queue doesn't mean the facility has no orders.
 const { allOrders, filteredOrders, visibleOrders, facets, dimensions, shipmentMethodLabels, loadState } = useLiveOpenOrders({
@@ -245,7 +261,7 @@ const assignPickers = async () => {
     emitter.emit("presentLoader");
     let refreshError: any = null;
     try {
-      await refreshLiveOrders();
+      await refreshLiveOrders([OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PRODUCTS_DOMAIN]);
       await nextTick();
     } catch (err) {
       refreshError = err;
@@ -346,8 +362,16 @@ const fetchProductStock = (productId: string) => {
 };
 
 onIonViewWillEnter(async () => {
+  isViewActive.value = true;
+  void activateSyncDomains(activeSyncDomains(), SYNC_OWNER);
   await initialiseOrderQuery();
   emitter.on("updateOrderQuery", updateOrderQuery);
+});
+
+
+onIonViewDidLeave(() => {
+  isViewActive.value = false;
+  void deactivateSyncDomains(SYNC_OWNER);
 });
 
 onBeforeRouteLeave(() => {

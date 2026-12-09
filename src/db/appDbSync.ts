@@ -1,7 +1,7 @@
 import { commonUtil, logger } from "@common";
 import { setupAppDbSync } from "@common/db";
 import { reactive } from "vue";
-import { LIVE_ORDERS_CHANNEL, OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PICKLISTS_DOMAIN, PRODUCTS_DOMAIN, SHIPMENTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, liveOrderDomains } from "./domains";
+import { LIVE_ORDERS_CHANNEL, OPEN_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, SHIPMENTS_DOMAIN } from "./domains";
 import { fulfillmentDb, orderKeyOf } from "./fulfillmentDb";
 import fulfillmentSyncWorkerUrl from "./fulfillmentSync.worker.ts?worker&url";
 
@@ -22,10 +22,6 @@ export const liveOrdersStatus = reactive({
 let activeOms = "";
 let starting: Promise<void> | null = null;
 let openOrdersSyncedAt = 0;
-let focusedFacilityId: string | undefined;
-let focusedProductStoreId: string | undefined;
-// The user's facilities, handed to the open orders domain as args: the worker can't read the store.
-let masterFacilityIds: string[] = [];
 
 // The instance the sync started for, so logout clears the database it filled.
 fulfillmentDb.setOmsInstanceResolver(() => activeOms || commonUtil.getOMSInstanceName());
@@ -34,7 +30,10 @@ const appDbSync = setupAppDbSync({
   db: fulfillmentDb,
   getWorkerUrl: () => new URL(fulfillmentSyncWorkerUrl, import.meta.url),
   onStatus: (status) => {
-    if(status.type !== "sync-end") {return;}
+    // Open was left: the next visit waits for its own first pass again.
+    if(status.type === "activations-reset" && status.domains?.includes(OPEN_ORDERS_DOMAIN)) {liveOrdersStatus.firstSyncAt = 0;}
+    // A pass for a page that has since left, or a refresh of a domain no page holds, says nothing about the page on screen.
+    if(status.type !== "sync-end" || status.current === false) {return;}
     // The worker's clock, as the facility announcements use.
     if(status.domain === OPEN_ORDERS_DOMAIN) {
       openOrdersSyncedAt = Number(status.at) || Date.now();
@@ -43,7 +42,9 @@ const appDbSync = setupAppDbSync({
     if(status.domain === ORDER_ITEMS_DOMAIN) {liveOrdersStatus.lastSyncAt = openOrdersSyncedAt;}
   }
 });
-const syncOwner = appDbSync.createSyncDomainOwner("liveOpenOrders");
+
+// Each order page activates the domains it shows while it is on screen, and deactivates them when it leaves.
+export const { activateSyncDomains, deactivateSyncDomains, createSyncDomainOwner, syncNow } = appDbSync;
 
 if(typeof BroadcastChannel !== "undefined") {
   new BroadcastChannel(LIVE_ORDERS_CHANNEL).addEventListener("message", ({ data }) => {
@@ -51,65 +52,27 @@ if(typeof BroadcastChannel !== "undefined") {
   });
 }
 
-// Returns whether the set of facilities changed.
-function setMasterFacilities(facilities: any[]): boolean {
-  // Before facilities load, the store holds `{}`.
-  const ids = (Array.isArray(facilities) ? facilities : []).map((facility) => String(facility?.facilityId ?? "")).filter(Boolean).sort();
-  if(ids.join(",") === masterFacilityIds.join(",")) {return false;}
-  masterFacilityIds = ids;
-
-  return true;
-}
-
-async function start(facilities: any[]): Promise<void> {
+async function start(): Promise<void> {
   activeOms = commonUtil.getOMSInstanceName();
-  setMasterFacilities(facilities);
   await appDbSync.startAppDbSync();
   if(!appDbSync.syncService()) {throw new Error(appDbSync.bootstrapState.errors.__start || "The sync worker did not start");}
-
-  await appDbSync.activateSyncDomains(liveOrderDomains(focusedFacilityId, masterFacilityIds, focusedProductStoreId), syncOwner);
-  // Run the live domains now rather than on the harness's next tick.
-  await appDbSync.syncNow().catch((error) => logger.error("Failed the first live order sync", error));
 }
 
-// Later calls only refresh the facility master list. The facility, when known, gets its items and products first.
-export async function startLiveOrdersSync(facilities: any[], facilityId?: string, productStoreId?: string): Promise<void> {
-  if(starting) {
-    await starting;
-    await syncMasterFacilities(facilities);
+// Starts the worker once per login. It polls nothing until a page activates its domains.
+export async function startLiveOrdersSync(): Promise<void> {
+  if(starting) {return starting;}
 
-    return;
-  }
-
-  if(facilityId) {focusedFacilityId = facilityId;}
-  if(productStoreId) {focusedProductStoreId = productStoreId;}
   liveOrdersStatus.running = true;
-  starting = start(facilities).catch((error) => {
+  starting = start().catch((error) => {
     logger.error("Failed to start the live order sync", error);
     liveOrdersStatus.running = false;
   });
   await starting;
 }
 
-// The Open page's facility gets its items and products first. A newly focused one gets them now, rather than on the next tick.
-// A facility with no product store passes none, which clears the last facility's.
-export async function focusLiveOrders(facilityId?: string, productStoreId?: string): Promise<void> {
-  const changed = facilityId !== focusedFacilityId || productStoreId !== focusedProductStoreId;
-  focusedFacilityId = facilityId;
-  focusedProductStoreId = productStoreId;
-  if(!appDbSync.syncService()) {return;}
-  await appDbSync.activateSyncDomains(liveOrderDomains(facilityId, masterFacilityIds, focusedProductStoreId), syncOwner);
-  if(changed && facilityId) {await refreshLiveOrders([SHIPMENTS_DOMAIN, PICKLISTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PRODUCTS_DOMAIN]);}
-}
-
-export async function syncMasterFacilities(facilities: any[]): Promise<void> {
-  if(!starting || !liveOrdersStatus.running) {return;}
-  if(!setMasterFacilities(facilities)) {return;}
-  await appDbSync.activateSyncDomains(liveOrderDomains(focusedFacilityId, masterFacilityIds, focusedProductStoreId), syncOwner);
-  await refreshLiveOrders();
-}
-
-export async function refreshLiveOrders(domainNames: string[] = [OPEN_ORDERS_DOMAIN, SHIPMENTS_DOMAIN, PICKLISTS_DOMAIN, TRANSFER_ORDERS_DOMAIN, ORDER_ITEMS_DOMAIN, PRODUCTS_DOMAIN]): Promise<void> {
+// A forced pass of the named domains, with the args the page on screen activated them with. A domain no page holds runs
+// without its scope, which the scoped domains answer with nothing.
+export async function refreshLiveOrders(domainNames: string[]): Promise<void> {
   if(!liveOrdersStatus.running) {return;}
   try {
     for(const name of domainNames) {await appDbSync.resyncDomain(name);}
@@ -143,11 +106,11 @@ export async function stopLiveOrdersSync(): Promise<void> {
   liveOrdersStatus.facilitySyncedAt = {};
   liveOrdersStatus.hiddenOrderKeys.clear();
   liveOrdersStatus.hiddenShipmentIds.clear();
-  masterFacilityIds = [];
-  focusedProductStoreId = undefined;
   openOrdersSyncedAt = 0;
   starting = null;
-  await appDbSync.deactivateSyncDomains(syncOwner).catch((error) => logger.error("Failed to stop the live order sync", error));
+  // Logout leaves no page to activate the next login's polling: a page whose leave hook never ran (a tab in the
+  // background, say) would otherwise have its last activation replayed for the next user when the worker starts.
+  await appDbSync.deactivateSyncDomains().catch((error) => logger.error("Failed to clear the page sync domains", error));
   // Terminates the worker and clears the tables of the instance the sync started for.
   await appDbSync.stopAppDbSync();
   activeOms = "";
